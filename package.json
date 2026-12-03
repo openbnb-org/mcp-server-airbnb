@@ -32,7 +32,7 @@
     "sync-version": "node sync-version.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "cheerio": "^1.0.0",
     "node-fetch": "^3.3.2",
     "robots-parser": "^3.0.1"
