@@ -1,6 +1,6 @@
 {
   "name": "@openbnb/mcp-server-airbnb",
-  "version": "0.4.0-rc.1",
+  "version": "0.4.0",
   "description": "MCP server for Airbnb search and listing details",
   "mcpName": "io.github.openbnb-org/mcp-server-airbnb",
   "homepage": "https://github.com/openbnb-org/mcp-server-airbnb#readme",
