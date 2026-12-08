@@ -1,0 +1,114 @@
+name: Release
+
+# Publishing a GitHub Release (tag vX.Y.Z on main) publishes that version:
+#   1. npm, via trusted publishing (no token; provenance attached)
+#   2. the .mcpb bundle, attached to the GitHub Release
+#   3. the MCP Registry entry (ai.openbnb/airbnb)
+# A release ticked "pre-release" (tag like v0.4.0-rc.1) goes to npm under the
+# `next` dist-tag and skips the MCP Registry.
+#
+# The `release` environment requires a maintainer's approval before this runs.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish ${{ github.event.release.tag_name }}
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 20
+    permissions:
+      contents: write # attach the .mcpb to the release
+      id-token: write # npm trusted publishing + provenance
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      PRERELEASE: ${{ github.event.release.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node 24 bundles npm 11.x; trusted publishing needs npm >= 11.5.1.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Check the tag is on main and matches every version field
+        run: |
+          git fetch --no-tags --depth=200 origin main
+          git merge-base --is-ancestor HEAD FETCH_HEAD \
+            || { echo "::error::$TAG does not point at a commit on main"; exit 1; }
+
+          for v in \
+            "$(node -p "require('./package.json').version")" \
+            "$(node -p "require('./manifest.json').version")" \
+            "$(node -p "require('./server.json').version")" \
+            "$(node -p "require('./server.json').packages[0].version")"; do
+            [ "v$v" = "$TAG" ] || { echo "::error::Found version $v, expected ${TAG#v}. Bump it with 'npm version' in a PR first."; exit 1; }
+          done
+
+          case "$TAG" in *-*) want=true ;; *) want=false ;; esac
+          [ "$PRERELEASE" = "$want" ] \
+            || { echo "::error::$TAG has the GitHub 'pre-release' box set to $PRERELEASE; expected $want"; exit 1; }
+
+      - run: npm ci --ignore-scripts
+
+      - run: npm test
+
+      # Everything that can fail runs before the first publish.
+
+      - name: Validate server.json
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o mcp-publisher.tar.gz \
+            https://github.com/modelcontextprotocol/registry/releases/download/v1.8.23/mcp-publisher_linux_amd64.tar.gz
+          echo "d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+          ./mcp-publisher validate "$GITHUB_WORKSPACE/server.json"
+
+      # Built in a separate clean copy with production dependencies only, so
+      # dev tools (typescript, @types, shx) stay out of the bundle while the
+      # workspace keeps them for `npm publish` (which always runs `prepare`).
+      - name: Build the .mcpb bundle
+        run: |
+          bundle="$RUNNER_TEMP/bundle"
+          mkdir "$bundle"
+          git archive HEAD | tar -x -C "$bundle"
+          cp -R dist "$bundle/"
+          cd "$bundle"
+          npm ci --omit=dev --ignore-scripts
+          npx -y @anthropic-ai/mcpb@2.1.2 pack . "$RUNNER_TEMP/mcp-server-airbnb.mcpb"
+
+      - name: Publish to npm
+        run: |
+          name=$(node -p "require('./package.json').name")
+          if [ -n "$(npm view "$name@${TAG#v}" version 2>/dev/null)" ]; then
+            echo "$name@${TAG#v} is already on npm; skipping (re-run)."
+            exit 0
+          fi
+          dist_tag=latest
+          [ "$PRERELEASE" = true ] && dist_tag=next
+          npm publish --provenance --tag "$dist_tag"
+
+      - name: Attach the .mcpb to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP/mcp-server-airbnb.mcpb" --clobber
+
+      - name: Publish to the MCP Registry
+        if: github.event.release.prerelease == false
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login dns --domain=openbnb.ai
+          "$RUNNER_TEMP/mcp-publisher" publish

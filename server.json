@@ -1,0 +1,38 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "ai.openbnb/airbnb",
+  "title": "Airbnb (unofficial)",
+  "description": "Search Airbnb listings and get listing details. Runs locally. Not affiliated with Airbnb, Inc.",
+  "repository": {
+    "url": "https://github.com/openbnb-org/mcp-server-airbnb",
+    "source": "github"
+  },
+  "version": "0.3.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@openbnb/mcp-server-airbnb",
+      "version": "0.3.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "IGNORE_ROBOTS_TXT",
+          "description": "Set to true to bypass robots.txt when requesting Airbnb pages. Respect Airbnb's terms of service.",
+          "format": "boolean",
+          "default": "false",
+          "isRequired": false
+        },
+        {
+          "name": "DISABLE_GEOCODING",
+          "description": "Set to true to skip Photon/Nominatim geocoding. Non-US location searches may return wrong results.",
+          "format": "boolean",
+          "default": "false",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}
