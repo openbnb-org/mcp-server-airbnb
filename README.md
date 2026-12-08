@@ -1,8 +1,8 @@
 [![downloads](https://img.shields.io/npm/dm/@openbnb/mcp-server-airbnb)](https://www.npmjs.com/package/@openbnb/mcp-server-airbnb)
 
-# Airbnb Search & Listings - MCP Bundle (MCPB)
+# Airbnb MCP Server
 
-A comprehensive MCP Bundle for searching Airbnb listings with advanced filtering capabilities and detailed property information retrieval. Built as a Model Context Protocol (MCP) server packaged in the MCP Bundle (MCPB) format for easy installation and use with compatible AI applications.
+An MCP server for searching Airbnb listings and getting listing details from Claude Desktop, Claude Code, Cursor and other MCP clients. It runs locally on your machine. Claude on the web and mobile, ChatGPT, Grok and Muse only connect to remote MCP servers, so for those use the hosted version at [openbnb.ai](https://openbnb.ai/). Unofficial: not affiliated with Airbnb, Inc.
 
 ---
 
@@ -12,14 +12,17 @@ A comprehensive MCP Bundle for searching Airbnb listings with advanced filtering
 
 If you don't want to deal with installing and running this server yourself, **[openbnb.ai](https://openbnb.ai/)** is a separate, fully-hosted alternative you can connect to directly from your MCP client. It goes beyond what this open-source server offers:
 
+- ✅ **Works in Claude on the web and mobile, ChatGPT, Grok and Muse** — they can't run local servers like this one, but they connect to openbnb.ai
+- ✅ **Map view** — search results appear on a map with listing cards in Claude and ChatGPT, not just plain text
+- ✅ **What's around each listing** — Google Maps lookups for nearby places, walking, driving, biking or transit times, and directions
 - ✅ **Zero setup** — no Node, no `npx`, no config files, no updates to manage
+- ✅ **Free to start** — no card needed
 - ✅ **Advanced filters** — richer search controls beyond the base tools here
-- ✅ **MCP UI** — interactive UI components for browsing results, not just plain text
 - ✅ **Managed & maintained** — kept running for you
 
 Head to **[openbnb.ai](https://openbnb.ai/)** for setup instructions and the connection details for your MCP client.
 
-If you'd rather self-host the open-source server, read on.
+If you'd rather run the open-source server locally, read on.
 
 ---
 
@@ -60,12 +63,26 @@ This extension is packaged as an MCP Bundle (`.mcpb`) file. To install:
 
 To ignore robots.txt, open Claude Desktop settings, navigate to the extension, and enable the **Ignore robots.txt** toggle.
 
-### For Cursor, etc.
+### For Claude Code
+
+Make sure [Node.js](https://nodejs.org/) 22 or newer is installed, then run:
+
+```bash
+claude mcp add airbnb -- npx -y @openbnb/mcp-server-airbnb
+```
+
+To ignore robots.txt for all requests, add `--ignore-robots-txt` to the end of that command.
+
+### For Claude on the web and mobile, ChatGPT, Grok and Muse
+
+These can't run this server: they only connect to remote MCP servers by URL, and this one runs locally. Use the hosted version at **[openbnb.ai](https://openbnb.ai/)** instead.
+
+### For Cursor and other MCP clients
 
 Before starting make sure [Node.js](https://nodejs.org/) 22 or newer is installed on your desktop for `npx` to work.
 1. Go to: Cursor Settings > Tools & Integrations > New MCP Server
 
-2. Add one the following to your `mcp.json`:
+2. Add one of the following to your `mcp.json`:
     ```json
     {
       "mcpServers": {

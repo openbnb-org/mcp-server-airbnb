@@ -36,6 +36,12 @@ const VERSION = getVersion();
 const AIRBNB_SEARCH_TOOL: Tool = {
   name: "airbnb_search",
   description: "Search for Airbnb listings with various filters and pagination. Provide direct links to the user",
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true
+  },
   inputSchema: {
     type: "object",
     properties: {
@@ -100,6 +106,12 @@ const AIRBNB_SEARCH_TOOL: Tool = {
 const AIRBNB_LISTING_DETAILS_TOOL: Tool = {
   name: "airbnb_listing_details",
   description: "Get detailed information about a specific Airbnb listing. Provide direct links to the user",
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true
+  },
   inputSchema: {
     type: "object",
     properties: {
@@ -644,7 +656,7 @@ async function handleAirbnbListingDetails(params: any) {
   } = params;
 
   // Build listing URL
-  const listingUrl = new URL(`${BASE_URL}/rooms/${id}`);
+  const listingUrl = new URL(`${BASE_URL}/rooms/${encodeURIComponent(id)}`);
   
   // Add query parameters
   if (checkin) listingUrl.searchParams.append("check_in", checkin);

@@ -3,6 +3,14 @@
   "version": "0.3.0",
   "description": "MCP server for Airbnb search and listing details",
   "mcpName": "io.github.openbnb-org/mcp-server-airbnb",
+  "homepage": "https://github.com/openbnb-org/mcp-server-airbnb#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openbnb-org/mcp-server-airbnb.git"
+  },
+  "bugs": {
+    "url": "https://github.com/openbnb-org/mcp-server-airbnb/issues"
+  },
   "license": "MIT",
   "type": "module",
   "author": "OpenBnB (https://openbnb.org)",
@@ -35,7 +43,7 @@
     "sync-version": "node sync-version.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "cheerio": "^1.0.0",
     "node-fetch": "^3.3.2",
     "robots-parser": "^3.0.1"
