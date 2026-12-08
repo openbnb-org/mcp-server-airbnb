@@ -62,7 +62,7 @@ To ignore robots.txt, open Claude Desktop settings, navigate to the extension, a
 
 ### For Cursor, etc.
 
-Before starting make sure [Node.js](https://nodejs.org/) is installed on your desktop for `npx` to work.
+Before starting make sure [Node.js](https://nodejs.org/) 22 or newer is installed on your desktop for `npx` to work.
 1. Go to: Cursor Settings > Tools & Integrations > New MCP Server
 
 2. Add one the following to your `mcp.json`:
@@ -159,7 +159,17 @@ Get detailed information about a specific Airbnb listing.
 **Returns:**
 - Detailed property information including:
   - Location details with coordinates
-  - Amenities and facilities
+  - Amenities and facilities, as `seeAllAmenitiesGroups` — an object keyed by amenity category, so a category can be addressed directly. Amenities Airbnb shows struck through arrive under its own `"Not included"` category:
+
+    ```json
+    {
+      "seeAllAmenitiesGroups": {
+        "Bathroom": "Hair dryer",
+        "Heating and cooling": "AC - split type ductless system, Heating",
+        "Not included": "Dryer, Hot water"
+      }
+    }
+    ```
   - House rules and policies
   - Property highlights and descriptions
   - Direct link to the listing
@@ -167,7 +177,7 @@ Get detailed information about a specific Airbnb listing.
 ## Technical Details
 
 ### Architecture
-- **Runtime**: Node.js 18+
+- **Runtime**: Node.js 22+
 - **Protocol**: Model Context Protocol (MCP) via stdio transport
 - **Format**: MCP Bundle (MCPB) v0.3
 - **Dependencies**: Minimal external dependencies for security and reliability
@@ -233,7 +243,26 @@ npm run watch
 
 ### Testing
 
-The extension can be tested by running the MCP server directly:
+```bash
+# Build, then run the offline suite
+npm test
+```
+
+`npm test` runs the fixture-backed unit suite under `test/*.test.mjs` — no network access, safe for CI and for every install.
+
+```bash
+# Build, then drive the built server over stdio against the real site
+npm run test:live
+```
+
+`npm run test:live` calls the tools for real:
+
+- `test-extension.js` — MCP handshake, tool listing, a search, listing details, and the geocoding paths (Photon, Nominatim fallback)
+- `test-amenities.js` — amenity extraction across several live listings, checking that amenities Airbnb strikes through never appear as ones the listing offers
+
+Both hit `airbnb.com` and the geocoders over the network, so they need connectivity and can fail if Airbnb changes its page structure — that's the point of them, but it also means they aren't suitable as an unattended CI gate.
+
+The server can also be run directly:
 
 ```bash
 # Run with robots.txt compliance (default)
