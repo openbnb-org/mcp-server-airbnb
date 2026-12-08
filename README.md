@@ -289,6 +289,22 @@ node dist/index.js
 node dist/index.js --ignore-robots-txt
 ```
 
+### Releasing
+
+Publishing a GitHub Release runs [`release.yml`](.github/workflows/release.yml), which publishes that version everywhere at once.
+
+1. **Bump the version in a PR.** Run `npm version 0.4.0 --no-git-tag-version`; it also updates `manifest.json` and `server.json`. Commit, open a PR, and merge it.
+2. **Create a GitHub Release** with a new tag `v0.4.0` on `main`. For versions like `0.4.0-rc.1`, tick **Set as a pre-release**.
+3. **Approve the `release` deployment** when GitHub asks. The **stage** job then:
+   - checks that the tag is on `main` and matches all three version fields
+   - runs the tests, validates `server.json`, and builds the `.mcpb` bundle
+   - stages the package on npm with provenance. Nothing is public yet. Pre-releases are staged under the `next` tag, so `latest` is unchanged.
+4. **Approve the staged version on npmjs.com** under **Staged Packages**, with 2FA. The **go-live** job is waiting for this. Once the version is live, it:
+   - attaches the `.mcpb` bundle to the release
+   - updates the [MCP Registry](https://registry.modelcontextprotocol.io) entry `io.github.openbnb-org/mcp-server-airbnb` (skipped for pre-releases)
+
+If you reject the staged version on npm, nothing is released. **go-live** waits up to about 6 hours. If it times out or fails, approve on npm and then use **Re-run failed jobs**, which reruns only **go-live**.
+
 ## Legal and Ethical Considerations
 
 - **Respect Airbnb's Terms of Service**: This extension is for legitimate research and booking assistance

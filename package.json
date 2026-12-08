@@ -2,6 +2,7 @@
   "name": "@openbnb/mcp-server-airbnb",
   "version": "0.3.0",
   "description": "MCP server for Airbnb search and listing details",
+  "mcpName": "io.github.openbnb-org/mcp-server-airbnb",
   "homepage": "https://github.com/openbnb-org/mcp-server-airbnb#readme",
   "repository": {
     "type": "git",
@@ -31,9 +32,9 @@
   ],
   "scripts": {
     "build": "node sync-version.js && tsc && shx chmod +x dist/*.js",
-    "pack": "npm run build && npx @anthropic-ai/mcpb pack . dist/mcp-server-airbnb.mcpb",
+    "pack": "npm run build && npx -y @anthropic-ai/mcpb@2.1.2 pack . dist/mcp-server-airbnb.mcpb",
     "prepare": "npm run build",
-    "version": "node sync-version.js && git add manifest.json",
+    "version": "node sync-version.js && git add manifest.json server.json",
     "pretest": "npm run build",
     "test": "node --test test/*.test.mjs",
     "pretest:live": "npm run build",
