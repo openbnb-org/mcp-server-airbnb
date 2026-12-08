@@ -2,7 +2,7 @@
 
 # Airbnb MCP Server
 
-An MCP server for searching Airbnb listings and getting listing details from Claude, Cursor and other MCP clients. It runs locally on your machine. ChatGPT only connects to remote MCP servers, so for ChatGPT use the hosted version at [openbnb.ai](https://openbnb.ai/). Unofficial: not affiliated with Airbnb, Inc.
+An MCP server for searching Airbnb listings and getting listing details from Claude, Cursor and other MCP clients. It runs locally on your machine. ChatGPT, Grok and Muse only connect to remote MCP servers, so for those use the hosted version at [openbnb.ai](https://openbnb.ai/). Unofficial: not affiliated with Airbnb, Inc.
 
 ---
 
@@ -12,7 +12,7 @@ An MCP server for searching Airbnb listings and getting listing details from Cla
 
 If you don't want to deal with installing and running this server yourself, **[openbnb.ai](https://openbnb.ai/)** is a separate, fully-hosted alternative you can connect to directly from your MCP client. It goes beyond what this open-source server offers:
 
-- ✅ **Works in ChatGPT** — ChatGPT can't run local servers like this one, but it connects to openbnb.ai
+- ✅ **Works in ChatGPT, Grok and Muse** — they can't run local servers like this one, but they connect to openbnb.ai
 - ✅ **Zero setup** — no Node, no `npx`, no config files, no updates to manage
 - ✅ **Advanced filters** — richer search controls beyond the base tools here
 - ✅ **MCP UI** — interactive UI components for browsing results, not just plain text
@@ -71,9 +71,9 @@ claude mcp add airbnb -- npx -y @openbnb/mcp-server-airbnb
 
 To ignore robots.txt for all requests, add `--ignore-robots-txt` to the end of that command.
 
-### For ChatGPT
+### For ChatGPT, Grok and Muse
 
-ChatGPT can't run this server: it only connects to remote MCP servers by URL, and this one runs locally. Use the hosted version at **[openbnb.ai](https://openbnb.ai/)** instead.
+These can't run this server: they only connect to remote MCP servers by URL, and this one runs locally. Use the hosted version at **[openbnb.ai](https://openbnb.ai/)** instead.
 
 ### For Cursor and other MCP clients
 
