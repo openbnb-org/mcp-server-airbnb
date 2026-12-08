@@ -2,7 +2,7 @@
 
 # Airbnb MCP Server
 
-An MCP server for searching Airbnb listings and getting listing details from Claude, Cursor and other MCP clients. It runs locally on your machine. Unofficial: not affiliated with Airbnb, Inc.
+An MCP server for searching Airbnb listings and getting listing details from Claude, Cursor and other MCP clients. It runs locally on your machine. ChatGPT only connects to remote MCP servers, so for ChatGPT use the hosted version at [openbnb.ai](https://openbnb.ai/). Unofficial: not affiliated with Airbnb, Inc.
 
 ---
 
@@ -69,6 +69,10 @@ claude mcp add airbnb -- npx -y @openbnb/mcp-server-airbnb
 ```
 
 To ignore robots.txt for all requests, add `--ignore-robots-txt` to the end of that command.
+
+### For ChatGPT
+
+ChatGPT can't run this server: it only connects to remote MCP servers by URL, and this one runs locally. Use the hosted version at **[openbnb.ai](https://openbnb.ai/)** instead.
 
 ### For Cursor and other MCP clients
 
