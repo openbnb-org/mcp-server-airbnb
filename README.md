@@ -62,7 +62,7 @@ To ignore robots.txt, open Claude Desktop settings, navigate to the extension, a
 
 ### For Cursor, etc.
 
-Before starting make sure [Node.js](https://nodejs.org/) is installed on your desktop for `npx` to work.
+Before starting make sure [Node.js](https://nodejs.org/) 22 or newer is installed on your desktop for `npx` to work.
 1. Go to: Cursor Settings > Tools & Integrations > New MCP Server
 
 2. Add one the following to your `mcp.json`:
@@ -177,7 +177,7 @@ Get detailed information about a specific Airbnb listing.
 ## Technical Details
 
 ### Architecture
-- **Runtime**: Node.js 18+
+- **Runtime**: Node.js 22+
 - **Protocol**: Model Context Protocol (MCP) via stdio transport
 - **Format**: MCP Bundle (MCPB) v0.3
 - **Dependencies**: Minimal external dependencies for security and reliability
@@ -244,11 +244,18 @@ npm run watch
 ### Testing
 
 ```bash
-# Build, then run both suites
+# Build, then run the offline suite
 npm test
 ```
 
-`npm test` drives the built server over stdio and calls the tools for real:
+`npm test` runs the fixture-backed unit suite under `test/*.test.mjs` — no network access, safe for CI and for every install.
+
+```bash
+# Build, then drive the built server over stdio against the real site
+npm run test:live
+```
+
+`npm run test:live` calls the tools for real:
 
 - `test-extension.js` — MCP handshake, tool listing, a search, listing details, and the geocoding paths (Photon, Nominatim fallback)
 - `test-amenities.js` — amenity extraction across several live listings, checking that amenities Airbnb strikes through never appear as ones the listing offers
