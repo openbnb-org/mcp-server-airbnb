@@ -62,7 +62,7 @@ To ignore robots.txt, open Claude Desktop settings, navigate to the extension, a
 
 ### For Cursor, etc.
 
-Before starting make sure [Node.js](https://nodejs.org/) is installed on your desktop for `npx` to work.
+Before starting make sure [Node.js](https://nodejs.org/) 22 or newer is installed on your desktop for `npx` to work.
 1. Go to: Cursor Settings > Tools & Integrations > New MCP Server
 
 2. Add one the following to your `mcp.json`:
@@ -177,7 +177,7 @@ Get detailed information about a specific Airbnb listing.
 ## Technical Details
 
 ### Architecture
-- **Runtime**: Node.js 18+
+- **Runtime**: Node.js 22+
 - **Protocol**: Model Context Protocol (MCP) via stdio transport
 - **Format**: MCP Bundle (MCPB) v0.3
 - **Dependencies**: Minimal external dependencies for security and reliability
