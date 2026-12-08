@@ -13,9 +13,10 @@ An MCP server for searching Airbnb listings and getting listing details from Cla
 If you don't want to deal with installing and running this server yourself, **[openbnb.ai](https://openbnb.ai/)** is a separate, fully-hosted alternative you can connect to directly from your MCP client. It goes beyond what this open-source server offers:
 
 - ✅ **Works in ChatGPT, Grok and Muse** — they can't run local servers like this one, but they connect to openbnb.ai
+- ✅ **Map view** — search results appear on a map with listing cards in Claude and ChatGPT, not just plain text
+- ✅ **What's around each listing** — Google Maps lookups for nearby places, walking, driving, biking or transit times, and directions
 - ✅ **Zero setup** — no Node, no `npx`, no config files, no updates to manage
 - ✅ **Advanced filters** — richer search controls beyond the base tools here
-- ✅ **MCP UI** — interactive UI components for browsing results, not just plain text
 - ✅ **Managed & maintained** — kept running for you
 
 Head to **[openbnb.ai](https://openbnb.ai/)** for setup instructions and the connection details for your MCP client.
