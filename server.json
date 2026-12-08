@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "ai.openbnb/airbnb",
-  "title": "Airbnb (unofficial)",
-  "description": "Search Airbnb listings and get listing details. Runs locally. Not affiliated with Airbnb, Inc.",
+  "name": "io.github.openbnb-org/mcp-server-airbnb",
+  "title": "Airbnb Search (local, unofficial)",
+  "description": "Search Airbnb listings and get listing details. Runs locally via npx. Hosted version: openbnb.ai",
   "repository": {
     "url": "https://github.com/openbnb-org/mcp-server-airbnb",
     "source": "github"

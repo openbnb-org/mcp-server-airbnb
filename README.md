@@ -284,7 +284,7 @@ Publishing a GitHub Release runs [`release.yml`](.github/workflows/release.yml),
    - stages the package on npm with provenance. Nothing is public yet. Pre-releases are staged under the `next` tag, so `latest` is unchanged.
 4. **Approve the staged version on npmjs.com** under **Staged Packages**, with 2FA. The **go-live** job is waiting for this. Once the version is live, it:
    - attaches the `.mcpb` bundle to the release
-   - updates the [MCP Registry](https://registry.modelcontextprotocol.io) entry `ai.openbnb/airbnb` (skipped for pre-releases)
+   - updates the [MCP Registry](https://registry.modelcontextprotocol.io) entry `io.github.openbnb-org/mcp-server-airbnb` (skipped for pre-releases)
 
 If you reject the staged version on npm, nothing is released. **go-live** waits up to about 6 hours. If it times out or fails, approve on npm and then use **Re-run failed jobs**, which reruns only **go-live**.
 

@@ -9,7 +9,8 @@ name: Release
 #
 #   go-live  waits until a maintainer approves the staged version on
 #            npmjs.com with 2FA, then attaches the .mcpb to the GitHub Release
-#            and publishes the MCP Registry entry (ai.openbnb/airbnb).
+#            and publishes the MCP Registry entry
+#            (io.github.openbnb-org/mcp-server-airbnb).
 #
 # Rejecting the staged version on npm releases nothing. A release ticked
 # "pre-release" (tag like v0.4.0-rc.1) is staged under the `next` dist-tag and
@@ -121,12 +122,13 @@ jobs:
     name: Go live once approved on npm
     needs: stage
     runs-on: ubuntu-latest
-    # Holds only the MCP Registry key. No reviewers: the npm 2FA approval is
-    # the gate for this job. Restrict it to `v*` tags in the repo settings.
-    environment: mcp-registry
+    # No environment: the npm 2FA approval is the gate for this job. That also
+    # means this job can't publish to npm, whose trusted publisher only accepts
+    # the `release` environment.
     timeout-minutes: 360
     permissions:
       contents: write # attach the .mcpb to the release
+      id-token: write # MCP Registry login; GitHub OIDC grants io.github.openbnb-org/*
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,8 +154,6 @@ jobs:
 
       - name: Publish to the MCP Registry
         if: github.event.release.prerelease == false
-        env:
-          MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSL -o mcp-publisher.tar.gz \
@@ -161,5 +161,5 @@ jobs:
           echo "d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c  mcp-publisher.tar.gz" | sha256sum -c -
           tar xzf mcp-publisher.tar.gz mcp-publisher
           cd "$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/mcp-publisher" login dns --domain=openbnb.ai
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
           "$RUNNER_TEMP/mcp-publisher" publish

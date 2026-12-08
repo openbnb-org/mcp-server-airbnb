@@ -2,7 +2,7 @@
   "name": "@openbnb/mcp-server-airbnb",
   "version": "0.3.0",
   "description": "MCP server for Airbnb search and listing details",
-  "mcpName": "ai.openbnb/airbnb",
+  "mcpName": "io.github.openbnb-org/mcp-server-airbnb",
   "license": "MIT",
   "type": "module",
   "author": "OpenBnB (https://openbnb.org)",
