@@ -239,7 +239,7 @@ If a geocoder is unreachable or returns no result, the server falls back to send
 ## Compatibility
 
 - **Platforms**: macOS, Windows, Linux
-- **Node.js**: 18.0.0 or higher
+- **Node.js**: 22 or newer
 - **Claude Desktop**: 0.10.0 or higher
 - **Other MCP clients**: Compatible with any MCP-supporting application
 
@@ -277,7 +277,7 @@ npm run test:live
 - `test-extension.js` — MCP handshake, tool listing, a search, listing details, and the geocoding paths (Photon, Nominatim fallback)
 - `test-amenities.js` — amenity extraction across several live listings, checking that amenities Airbnb strikes through never appear as ones the listing offers
 
-Both hit `airbnb.com` and the geocoders over the network, so they need connectivity and can fail if Airbnb changes its page structure — that's the point of them, but it also means they aren't suitable as an unattended CI gate.
+Both hit `airbnb.com` and the geocoders over the network, so they need connectivity and can fail if Airbnb changes its page structure — that's the point of them, but it also means they aren't suitable as a required PR check. Instead, [`live.yml`](.github/workflows/live.yml) runs them on `main` every day and opens an issue if they fail.
 
 The server can also be run directly:
 
@@ -315,6 +315,7 @@ If you reject the staged version on npm, nothing is released. **go-live** waits 
 ## Support
 
 - **Issues**: Report bugs and feature requests on [GitHub Issues](https://github.com/openbnb-org/mcp-server-airbnb/issues)
+- **Security**: Report vulnerabilities privately; see [SECURITY.md](SECURITY.md)
 - **Documentation**: Additional documentation available in the repository
 - **Community**: Join discussions about MCP and MCPB development
 
@@ -324,7 +325,7 @@ MIT License - see [LICENSE](LICENSE) file for details.
 
 ## Contributing
 
-Contributions are welcome! Please read the contributing guidelines and submit pull requests for any improvements.
+Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and how pull requests are reviewed.
 
 ---
 
