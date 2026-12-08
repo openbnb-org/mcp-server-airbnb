@@ -48,12 +48,10 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "cheerio": "^1.0.0",
-    "node-fetch": "^3.3.2",
     "robots-parser": "^3.0.1"
   },
   "devDependencies": {
     "@types/node": "^22.13.9",
-    "@types/node-fetch": "^2.6.12",
     "shx": "^0.3.4",
     "typescript": "^5.8.2"
   },
