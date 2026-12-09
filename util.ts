@@ -201,3 +201,20 @@ export function extractHighlights(pdp: any): any | null {
 
   return mapped.length ? { highlights: mapped } : null;
 }
+
+/**
+ * Decode a DemandStayListing global id (base64 of "DemandStayListing:<digits>")
+ * to its numeric room id. Returns null for anything else (bad base64, wrong
+ * type, missing or non-numeric id) so callers never fabricate a /rooms/ URL.
+ */
+export function decodeListingId(globalId: unknown): string | null {
+  if (typeof globalId !== "string") return null;
+  let decoded: string;
+  try {
+    decoded = atob(globalId);
+  } catch {
+    return null;
+  }
+  const match = /^DemandStayListing:(\d+)$/.exec(decoded);
+  return match ? match[1] : null;
+}
