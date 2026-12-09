@@ -10,7 +10,7 @@ import {
   ErrorCode,
 } from "@modelcontextprotocol/sdk/types.js";
 import * as cheerio from "cheerio";
-import { cleanObject, flattenArraysInObject, pickBySchema, diagnoseJsonPath, findPdpPresentation, extractAmenities, extractHighlights, keyAmenityGroups } from "./util.js";
+import { cleanObject, flattenArraysInObject, pickBySchema, diagnoseJsonPath, findPdpPresentation, extractAmenities, extractHighlights, keyAmenityGroups, decodeListingId } from "./util.js";
 import robotsParser from "robots-parser";
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -576,9 +576,15 @@ async function handleAirbnbSearch(params: any) {
       staysSearchResults = {
         searchResults: results.searchResults
           .map((result: any) => flattenArraysInObject(pickBySchema(result, allowSearchResultSchema)))
-          .map((result: any) => {
-            const id = atob(result.demandStayListing.id).split(":")[1];
-            return {id, url: `${BASE_URL}/rooms/${id}`, ...result }
+          .flatMap((result: any) => {
+            const id = decodeListingId(result?.demandStayListing?.id);
+            if (id === null) {
+              log('warn', 'Skipping search result with an unrecognised listing id', {
+                id: result?.demandStayListing?.id
+              });
+              return [];
+            }
+            return [{id, url: `${BASE_URL}/rooms/${id}`, ...result }];
           }),
         paginationInfo: results.paginationInfo
       }

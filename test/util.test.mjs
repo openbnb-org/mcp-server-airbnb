@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { cleanObject, pickBySchema, flattenArraysInObject } from "../dist/util.js";
+import { cleanObject, pickBySchema, flattenArraysInObject, decodeListingId } from "../dist/util.js";
 
 // The helpers amenity/highlight recovery is built on had no coverage at all.
 
@@ -35,4 +35,17 @@ test("flattenArraysInObject joins arrays of objects into a string", () => {
 
 test("flattenArraysInObject leaves primitives alone", () => {
   assert.deepEqual(flattenArraysInObject({ a: 1, b: "x" }), { a: 1, b: "x" });
+});
+
+test("decodeListingId returns the numeric room id of a DemandStayListing global id", () => {
+  assert.equal(decodeListingId(Buffer.from("DemandStayListing:12345").toString("base64")), "12345");
+});
+
+test("decodeListingId rejects ids that are not a DemandStayListing with a numeric id", () => {
+  const b64 = (s) => Buffer.from(s).toString("base64");
+  assert.equal(decodeListingId(b64("Corrupt:12345")), null);
+  assert.equal(decodeListingId(b64("DemandStayListing")), null);
+  assert.equal(decodeListingId(b64("DemandStayListing:abc")), null);
+  assert.equal(decodeListingId("%%% not base64"), null);
+  assert.equal(decodeListingId(undefined), null);
 });
