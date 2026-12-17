@@ -2,27 +2,33 @@
 
 # Airbnb MCP Server
 
-An MCP server for searching Airbnb listings and getting listing details from Claude Desktop, Claude Code, Cursor and other MCP clients. It runs locally on your machine. Claude on the web and mobile, ChatGPT, Grok and Muse only connect to remote MCP servers, so for those use the hosted version at [openbnb.ai](https://openbnb.ai/). Unofficial: not affiliated with Airbnb, Inc.
+Search Airbnb and open listing details in Claude Desktop, Claude Code, Cursor or another MCP client. This is OpenBnB’s **free, open-source server**. It runs locally and needs no OpenBnB account.
 
----
+[Install locally](#installation) · [Use the hosted server](https://openbnb.ai/connect?utm_source=community&utm_medium=readme&utm_content=setup) · [Compare versions](https://openbnb.ai/compare/community?utm_source=community&utm_medium=readme&utm_content=compare)
 
-## 🚀 Prefer not to run a local server? Try [openbnb.ai](https://openbnb.ai/)
+## What are you trying to do?
 
-> **👉 [openbnb.ai](https://openbnb.ai/) is a hosted MCP server that solves the same problem — searching Airbnb listings — without any local setup.**
+**Find a stay.** The local server can search by dates, guests and budget. To check the walk to work or the nearest grocery store, [try OpenBnB with Google Maps](https://openbnb.ai/travelers?utm_source=community&utm_medium=readme&utm_content=travelers).
 
-If you don't want to deal with installing and running this server yourself, **[openbnb.ai](https://openbnb.ai/)** is a separate, fully-hosted alternative you can connect to directly from your MCP client. It goes beyond what this open-source server offers:
+> Find an apartment in Lisbon for two adults for the first 28 nights of May next year. Which three have a washer and are within a 15-minute walk of Saldanha station? Show the stay totals and links.
 
-- ✅ **Works in Claude on the web and mobile, ChatGPT, Grok and Muse** — they can't run local servers like this one, but they connect to openbnb.ai
-- ✅ **Map view** — search results appear on a map with listing cards in Claude and ChatGPT, not just plain text
-- ✅ **What's around each listing** — Google Maps lookups for nearby places, walking, driving, biking or transit times, and directions
-- ✅ **Zero setup** — no Node, no `npx`, no config files, no updates to manage
-- ✅ **Free to start** — no card needed
-- ✅ **Advanced filters** — richer search controls beyond the base tools here
-- ✅ **Managed & maintained** — kept running for you
+**Check nearby prices as a host.** Paste your listing link into your assistant and [compare the same stay across nearby homes](https://openbnb.ai/hosts?utm_source=community&utm_medium=readme&utm_content=hosts). The hosted version can request a quote for specific dates and guests.
 
-Head to **[openbnb.ai](https://openbnb.ai/)** for setup instructions and the connection details for your MCP client.
+> Compare my Airbnb with five nearby two-bedroom homes for four adults and a dog. Ask me for the dates first. Show the total before tax for each home that accepts the group.
 
-If you'd rather run the open-source server locally, read on.
+## Using ChatGPT or Claude on the web?
+
+Connect the hosted server by URL. No local installation is needed.
+
+```text
+https://mcp.openbnb.ai/mcp
+```
+
+[Add to ChatGPT](https://openbnb.ai/connect?utm_source=community&utm_medium=readme&utm_content=chatgpt#chatgpt) · [Add to Claude](https://openbnb.ai/connect?utm_source=community&utm_medium=readme&utm_content=claude#claude) · [Other clients](https://openbnb.ai/connect?utm_source=community&utm_medium=readme&utm_content=clients)
+
+Hosted OpenBnB gives new accounts $2 in credit without a card. After that, you pay per successful call from a prepaid balance. [See prices](https://openbnb.ai/pricing). The local server below stays free.
+
+Both versions read public listings. Neither can make a booking or change a host’s rates. OpenBnB is independent of Airbnb, Inc.
 
 ---
 
@@ -75,7 +81,7 @@ To ignore robots.txt for all requests, add `--ignore-robots-txt` to the end of t
 
 ### For Claude on the web and mobile, ChatGPT, Grok and Muse
 
-These can't run this server: they only connect to remote MCP servers by URL, and this one runs locally. Use the hosted version at **[openbnb.ai](https://openbnb.ai/)** instead.
+Use a remote connection for these clients. Where custom remote MCP is supported, follow the [hosted setup instructions](https://openbnb.ai/connect?utm_source=community&utm_medium=readme&utm_content=remote-install) and sign in to OpenBnB. The local installation steps are for clients that can start a process on your computer.
 
 ### For Cursor and other MCP clients
 
@@ -239,9 +245,9 @@ If a geocoder is unreachable or returns no result, the server falls back to send
 ## Compatibility
 
 - **Platforms**: macOS, Windows, Linux
-- **Node.js**: 18.0.0 or higher
+- **Node.js**: 22 or newer for the npm package
 - **Claude Desktop**: 0.10.0 or higher
-- **Other MCP clients**: Compatible with any MCP-supporting application
+- **Other MCP clients**: Use a client that can launch a local stdio server.
 
 ## Development
 
@@ -313,6 +319,8 @@ If you reject the staged version on npm, nothing is released. **go-live** waits 
 - **Data Usage**: Only extract publicly available information for legitimate purposes
 
 ## Support
+
+For the hosted connector at openbnb.ai, email [contact@openbnb.ai](mailto:contact@openbnb.ai). For this local package, use the links below.
 
 - **Issues**: Report bugs and feature requests on [GitHub Issues](https://github.com/openbnb-org/mcp-server-airbnb/issues)
 - **Documentation**: Additional documentation available in the repository
