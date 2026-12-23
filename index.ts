@@ -192,21 +192,14 @@ async function geocodeLocation(location: string): Promise<{
   // Try Photon first — fast, no strict rate limits, OSM data.
   try {
     log('info', 'Geocoding location via Photon', { location });
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
     const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(location)}&limit=5`;
-    let response;
-    try {
-      response = await fetch(url, {
-        headers: {
-          "User-Agent": `mcp-server-airbnb/${VERSION} (+https://github.com/openbnb-org/mcp-server-airbnb)`,
-          "Accept": "application/json",
-        },
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeoutId);
-    }
+    const response = await fetch(url, {
+      headers: {
+        "User-Agent": `mcp-server-airbnb/${VERSION} (+https://github.com/openbnb-org/mcp-server-airbnb)`,
+        "Accept": "application/json",
+      },
+      signal: AbortSignal.timeout(5000),
+    });
 
     if (response.ok) {
       const data = await response.json() as any;
@@ -239,21 +232,14 @@ async function geocodeLocation(location: string): Promise<{
   if (!extent) {
     try {
       log('info', 'Falling back to Nominatim for geocoding', { location });
-      const nomController = new AbortController();
-      const nomTimeout = setTimeout(() => nomController.abort(), 5000);
       const nomUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(location)}&format=json&limit=1`;
-      let nomResponse;
-      try {
-        nomResponse = await fetch(nomUrl, {
-          headers: {
-            "User-Agent": `mcp-server-airbnb/${VERSION} (+https://github.com/openbnb-org/mcp-server-airbnb)`,
-            "Accept": "application/json",
-          },
-          signal: nomController.signal,
-        });
-      } finally {
-        clearTimeout(nomTimeout);
-      }
+      const nomResponse = await fetch(nomUrl, {
+        headers: {
+          "User-Agent": `mcp-server-airbnb/${VERSION} (+https://github.com/openbnb-org/mcp-server-airbnb)`,
+          "Accept": "application/json",
+        },
+        signal: AbortSignal.timeout(5000),
+      });
       if (nomResponse.ok) {
         const nomResults = await nomResponse.json() as any[];
         if (nomResults?.[0]?.boundingbox?.length === 4) {
