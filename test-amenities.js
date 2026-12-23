@@ -12,6 +12,7 @@ function call(id) {
     const proc = spawn("node", ["dist/index.js", "--ignore-robots-txt"], {
       stdio: ["pipe", "pipe", "pipe"],
     });
+    proc.stdout.setEncoding("utf8");
     let buf = "";
     let toolCallSent = false;
     const timer = setTimeout(() => { proc.kill(); reject(new Error("timeout")); }, 60000);
