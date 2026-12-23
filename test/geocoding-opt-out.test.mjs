@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import MCPTester from "../test-extension.js";
@@ -39,7 +38,7 @@ for (const mode of ["disabled", "enabled", "fallback"]) {
   test(`built server: ${mode} geocoding`, { timeout: 10000 }, async () => {
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: ["--input-type=module", "-e", bootstrap, fileURLToPath(new URL("../dist/index.js", import.meta.url))],
+      args: ["--input-type=module", "-e", bootstrap, new URL("../dist/index.js", import.meta.url).href],
       env: { ...process.env, IGNORE_ROBOTS_TXT: "true", DISABLE_GEOCODING: mode === "disabled" ? "true" : "false", TEST_FALLBACK: String(mode === "fallback") },
       stderr: "pipe",
     });
