@@ -323,12 +323,13 @@ async function fetchRobotsTxt() {
     return;
   }
 
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
   try {
     log('info', 'Fetching robots.txt from Airbnb');
     
-    // Add timeout to prevent hanging
+    // Add timeout to prevent hanging. It stays armed until the body is read.
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
+    timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
     
     const response = await fetch(`${BASE_URL}/robots.txt`, {
       headers: {
@@ -336,8 +337,6 @@ async function fetchRobotsTxt() {
       },
       signal: controller.signal
     });
-    
-    clearTimeout(timeoutId);
     
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -350,6 +349,8 @@ async function fetchRobotsTxt() {
       error: error instanceof Error ? error.message : String(error)
     });
     robotsTxtContent = ""; // Empty robots.txt means everything is allowed
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
