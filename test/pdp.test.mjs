@@ -212,6 +212,83 @@ test("keyAmenityGroups passes through non-matching objects, arrays, and null unc
   assert.deepEqual(keyAmenityGroups(noGroups), noGroups);
 });
 
+// --- Airbnb now ships headline/body instead of title/subtitle.
+// Both shapes must be accepted. ---
+
+test("extractHighlights maps the new headline/body shape (nested LocalizedContent) correctly", () => {
+  const out = extractHighlights(findPdpPresentation(fx.highlightsNewShape));
+  assert.ok(out, "expected highlights, got null");
+  assert.deepEqual(out.highlights, [
+    "Top 10% of homes: This home is highly ranked based on ratings, reviews, and reliability.",
+    "Dive right in: This is one of the few places in the area with a pool.",
+    "Peace and quiet",
+    "Free parking: Free parking on premises",
+  ]);
+});
+
+test("extractHighlights still maps the legacy title/subtitle shape (no regression)", () => {
+  const out = extractHighlights(findPdpPresentation(fx.healthy));
+  assert.deepEqual(out.highlights, [
+    "Dive right in: This is one of the few places in the area with a pool.",
+    "Peace and quiet",
+  ]);
+});
+
+test("extractHighlights handles body as a { text } object", () => {
+  const pdp = { highlights: [
+    { headline: "Self check-in", body: { text: "Check yourself in with the lockbox." } },
+  ] };
+  const out = extractHighlights(pdp);
+  assert.ok(out, "expected highlights, got null");
+  assert.deepEqual(out.highlights, ["Self check-in: Check yourself in with the lockbox."]);
+});
+
+test("extractHighlights ignores non-string localized values instead of stringifying them", () => {
+  const pdp = { highlights: [
+    { headline: { localizedContent: { text: "nested" } }, title: "Superhost", body: "Great host" },
+    { headline: { localizedContent: ["a", "b"] } },
+  ] };
+  const out = extractHighlights(pdp);
+  assert.deepEqual(out.highlights, ["Superhost: Great host"]);
+});
+
+test("extractHighlights treats an empty new-shape value as missing and falls back to the legacy key", () => {
+  const pdp = { highlights: [
+    { headline: "", title: "Superhost", body: "", subtitle: "Great host" },
+  ] };
+  const out = extractHighlights(pdp);
+  assert.deepEqual(out.highlights, ["Superhost: Great host"]);
+});
+
+test("extractHighlights output is always plain strings, never raw GraphQL objects", () => {
+  // Regression guard: the previous code returned LocalizedContent objects instead
+  // of extracting .localizedContent, so the output contained __typename keys.
+  for (const key of ["highlightsNewShape", "healthy", "subtitleShapes", "highlightsMixed"]) {
+    const pdp = findPdpPresentation(fx[key]);
+    const out = extractHighlights(pdp);
+    assert.ok(out, `${key} must yield highlights`);
+    for (const h of out.highlights) {
+      assert.equal(typeof h, "string", `highlight in ${key} must be a string, got: ${JSON.stringify(h)}`);
+      assert.ok(!h.includes("__typename"), `highlight in ${key} must not contain __typename: ${h}`);
+    }
+  }
+});
+
+test("extractHighlights skips items missing both headline and title (no 'null: ...' string)", () => {
+  const out = extractHighlights(findPdpPresentation(fx.highlightsMixed));
+  assert.deepEqual(out.highlights, ["Great for families", "Superhost"]);
+  for (const h of out.highlights) {
+    assert.ok(!h.startsWith("null"), `must never produce a "null: ..." string, got: ${h}`);
+  }
+});
+
+test("extractHighlights returns null for empty and absent highlights", () => {
+  assert.equal(extractHighlights({ highlights: [] }), null);
+  assert.equal(extractHighlights({ highlights: null }), null);
+  assert.equal(extractHighlights({}), null);
+  assert.equal(extractHighlights(null), null);
+});
+
 // --- listingId matching and fallback behavior ---
 
 test("findPdpPresentation selects the requested listing when a neighbour is prefetched first", () => {
@@ -234,3 +311,51 @@ test("findPdpPresentation preserves existing behavior when listingId is omitted"
   assert.equal(pdp?.amenities?.title, "Neighbour Amenities");
 });
 
+// Synthetic entry ordering covers a possible payload, not an observed live incident.
+function pdpEntry(id, title) {
+  return ["StaysPdpSectionsQuery", { data: { node: {
+    ...(id === undefined ? {} : { id }), pdpPresentation: { amenities: { title } },
+  } } }];
+}
+
+test("findPdpPresentation prefers an exact match over an earlier ID-less fallback and neighbour", () => {
+  const clientData = { niobeClientData: [
+    pdpEntry(undefined, "Fallback"),
+    ...fx.prefetchedNeighbour.niobeClientData,
+  ] };
+  assert.equal(findPdpPresentation(clientData, "12345")?.amenities.title, "Requested Listing Amenities");
+});
+
+test("findPdpPresentation keeps the first ID-less fallback after mismatched IDs", () => {
+  const clientData = { niobeClientData: [
+    ...fx.prefetchedNeighbour.niobeClientData,
+    pdpEntry(undefined, "First fallback"),
+    pdpEntry(undefined, "Second fallback"),
+  ] };
+  assert.equal(findPdpPresentation(clientData, "88888")?.amenities.title, "First fallback");
+});
+
+test("findPdpPresentation skips malformed IDs rather than treating them as ID-less", () => {
+  for (const id of ["%%%", "", 12345, {},
+    btoa("OtherType:12345"), btoa("prefixDemandStayListing:12345"),
+    btoa("DemandStayListing:12345:extra")]) {
+    const entry = pdpEntry(id, "Malformed");
+    assert.equal(findPdpPresentation({ niobeClientData: [entry] }, "12345"), null);
+    assert.equal(findPdpPresentation({ niobeClientData: [entry, pdpEntry(undefined, "Fallback")] }, "12345")?.amenities.title, "Fallback");
+    assert.equal(findPdpPresentation({ niobeClientData: [entry, ...fx.prefetchedNeighbour.niobeClientData] }, "12345")?.amenities.title, "Requested Listing Amenities");
+  }
+});
+
+test("findPdpPresentation accepts absent IDs, null IDs, and legacy encoded numeric IDs", () => {
+  for (const id of [undefined, null, btoa("12345")]) {
+    assert.equal(findPdpPresentation({ niobeClientData: [pdpEntry(id, "Compatible")] }, "12345")?.amenities.title, "Compatible");
+  }
+});
+
+test("findPdpPresentation handles missing entries and preserves selection without a requested ID", () => {
+  assert.equal(findPdpPresentation(null, "12345"), null);
+  assert.equal(findPdpPresentation({ niobeClientData: {} }, "12345"), null);
+  const clientData = { niobeClientData: [null, [], ["Query", {}], pdpEntry("%%%", "First presentation")] };
+  assert.equal(findPdpPresentation(clientData, "12345"), null);
+  assert.equal(findPdpPresentation(clientData)?.amenities.title, "First presentation");
+});

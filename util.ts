@@ -101,16 +101,15 @@ export function findPdpPresentation(clientData: any, listingId?: string): any | 
     if (!listingId) return pdp;
 
     const rawId = node?.id;
-    if (typeof rawId === "string" && rawId) {
+    if (typeof rawId === "string") {
       try {
         const decoded = atob(rawId);
-        const parts = decoded.split("DemandStayListing:");
-        const extractedId = parts.length > 1 ? parts[1] : decoded;
-        if (extractedId === String(listingId)) return pdp;
+        const match = decoded.match(/^(?:DemandStayListing:)?([0-9]+)$/);
+        if (match?.[1] === String(listingId)) return pdp;
       } catch {
         // Ignore base64 decoding errors for non-standard IDs
       }
-    } else if (!idLessFallback) {
+    } else if (rawId == null && !idLessFallback) {
       // An ID-less node is saved as fallback, used only if no ID-bearing entry matched.
       idLessFallback = pdp;
     }
@@ -118,7 +117,6 @@ export function findPdpPresentation(clientData: any, listingId?: string): any | 
 
   return listingId ? idLessFallback : null;
 }
-
 
 /**
  * Amenity groups, preserving each item's `available` flag.
@@ -197,17 +195,26 @@ export function keyAmenityGroups(section: any): any {
   return { ...section, seeAllAmenitiesGroups: keyed };
 }
 
+// Normalize a localized field to its string across all known shapes:
+// plain string | { localizedContent } | { text }
+function localizedStr(v: any): string | undefined {
+  const s = typeof v === "string" ? v : v?.localizedContent ?? v?.text;
+  // Anything non-string would stringify to "[object Object]" downstream; an empty
+  // string must read as missing so the legacy key below still gets its turn.
+  return typeof s === "string" && s !== "" ? s : undefined;
+}
+
 export function extractHighlights(pdp: any): any | null {
   const highlights = pdp?.highlights;
   if (!Array.isArray(highlights) || highlights.length === 0) return null;
   const mapped = highlights
     .map((h: any) => {
-      const title = h?.title;
+      // Live payloads now use headline/body; older ones used title/subtitle. Accept both.
+      const title = localizedStr(h?.headline) ?? localizedStr(h?.title);
       // Interpolating first would turn a missing title into the literal string
       // "null: Free parking on premises", which .filter(Boolean) cannot catch.
       if (!title) return null;
-      // Airbnb has shipped this as both a plain string and a { text } object.
-      const sub = typeof h?.subtitle === "string" ? h.subtitle : h?.subtitle?.text;
+      const sub = localizedStr(h?.body) ?? localizedStr(h?.subtitle);
       return sub ? `${title}: ${sub}` : title;
     })
     .filter(Boolean);
