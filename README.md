@@ -1,8 +1,8 @@
 [![downloads](https://img.shields.io/npm/dm/@openbnb/mcp-server-airbnb)](https://www.npmjs.com/package/@openbnb/mcp-server-airbnb)
 
-# Airbnb Search & Listings - MCP Bundle (MCPB)
+# Airbnb MCP Server
 
-A comprehensive MCP Bundle for searching Airbnb listings with advanced filtering capabilities and detailed property information retrieval. Built as a Model Context Protocol (MCP) server packaged in the MCP Bundle (MCPB) format for easy installation and use with compatible AI applications.
+An MCP server for searching Airbnb listings and getting listing details from Claude Desktop, Claude Code, Cursor and other MCP clients. It runs locally on your machine. Claude on the web and mobile, ChatGPT, Grok and Muse only connect to remote MCP servers, so for those use the hosted version at [openbnb.ai](https://openbnb.ai/). Unofficial: not affiliated with Airbnb, Inc.
 
 ---
 
@@ -12,14 +12,17 @@ A comprehensive MCP Bundle for searching Airbnb listings with advanced filtering
 
 If you don't want to deal with installing and running this server yourself, **[openbnb.ai](https://openbnb.ai/)** is a separate, fully-hosted alternative you can connect to directly from your MCP client. It goes beyond what this open-source server offers:
 
+- ✅ **Works in Claude on the web and mobile, ChatGPT, Grok and Muse** — they can't run local servers like this one, but they connect to openbnb.ai
+- ✅ **Map view** — search results appear on a map with listing cards in Claude and ChatGPT, not just plain text
+- ✅ **What's around each listing** — Google Maps lookups for nearby places, walking, driving, biking or transit times, and directions
 - ✅ **Zero setup** — no Node, no `npx`, no config files, no updates to manage
+- ✅ **Free to start** — no card needed
 - ✅ **Advanced filters** — richer search controls beyond the base tools here
-- ✅ **MCP UI** — interactive UI components for browsing results, not just plain text
 - ✅ **Managed & maintained** — kept running for you
 
 Head to **[openbnb.ai](https://openbnb.ai/)** for setup instructions and the connection details for your MCP client.
 
-If you'd rather self-host the open-source server, read on.
+If you'd rather run the open-source server locally, read on.
 
 ---
 
@@ -60,12 +63,26 @@ This extension is packaged as an MCP Bundle (`.mcpb`) file. To install:
 
 To ignore robots.txt, open Claude Desktop settings, navigate to the extension, and enable the **Ignore robots.txt** toggle.
 
-### For Cursor, etc.
+### For Claude Code
 
-Before starting make sure [Node.js](https://nodejs.org/) is installed on your desktop for `npx` to work.
+Make sure [Node.js](https://nodejs.org/) 22 or newer is installed, then run:
+
+```bash
+claude mcp add airbnb -- npx -y @openbnb/mcp-server-airbnb
+```
+
+To ignore robots.txt for all requests, add `--ignore-robots-txt` to the end of that command.
+
+### For Claude on the web and mobile, ChatGPT, Grok and Muse
+
+These can't run this server: they only connect to remote MCP servers by URL, and this one runs locally. Use the hosted version at **[openbnb.ai](https://openbnb.ai/)** instead.
+
+### For Cursor and other MCP clients
+
+Before starting make sure [Node.js](https://nodejs.org/) 22 or newer is installed on your desktop for `npx` to work.
 1. Go to: Cursor Settings > Tools & Integrations > New MCP Server
 
-2. Add one the following to your `mcp.json`:
+2. Add one of the following to your `mcp.json`:
     ```json
     {
       "mcpServers": {
@@ -177,7 +194,7 @@ Get detailed information about a specific Airbnb listing.
 ## Technical Details
 
 ### Architecture
-- **Runtime**: Node.js 18+
+- **Runtime**: Node.js 22+
 - **Protocol**: Model Context Protocol (MCP) via stdio transport
 - **Format**: MCP Bundle (MCPB) v0.3
 - **Dependencies**: Minimal external dependencies for security and reliability
@@ -244,11 +261,18 @@ npm run watch
 ### Testing
 
 ```bash
-# Build, then run both suites
+# Build, then run the offline suite
 npm test
 ```
 
-`npm test` drives the built server over stdio and calls the tools for real:
+`npm test` runs the fixture-backed unit suite under `test/*.test.mjs` — no network access, safe for CI and for every install.
+
+```bash
+# Build, then drive the built server over stdio against the real site
+npm run test:live
+```
+
+`npm run test:live` calls the tools for real:
 
 - `test-extension.js` — MCP handshake, tool listing, a search, listing details, and the geocoding paths (Photon, Nominatim fallback)
 - `test-amenities.js` — amenity extraction across several live listings, checking that amenities Airbnb strikes through never appear as ones the listing offers
@@ -264,6 +288,22 @@ node dist/index.js
 # Run with robots.txt ignored (for testing)
 node dist/index.js --ignore-robots-txt
 ```
+
+### Releasing
+
+Publishing a GitHub Release runs [`release.yml`](.github/workflows/release.yml), which publishes that version everywhere at once.
+
+1. **Bump the version in a PR.** Run `npm version 0.4.0 --no-git-tag-version`; it also updates `manifest.json` and `server.json`. Commit, open a PR, and merge it.
+2. **Create a GitHub Release** with a new tag `v0.4.0` on `main`. For versions like `0.4.0-rc.1`, tick **Set as a pre-release**.
+3. **Approve the `release` deployment** when GitHub asks. The **stage** job then:
+   - checks that the tag is on `main` and matches all three version fields
+   - runs the tests, validates `server.json`, and builds the `.mcpb` bundle
+   - stages the package on npm with provenance. Nothing is public yet. Pre-releases are staged under the `next` tag, so `latest` is unchanged.
+4. **Approve the staged version on npmjs.com** under **Staged Packages**, with 2FA. The **go-live** job is waiting for this. Once the version is live, it:
+   - attaches the `.mcpb` bundle to the release
+   - updates the [MCP Registry](https://registry.modelcontextprotocol.io) entry `io.github.openbnb-org/mcp-server-airbnb` (skipped for pre-releases)
+
+If you reject the staged version on npm, nothing is released. **go-live** waits up to about 6 hours. If it times out or fails, approve on npm and then use **Re-run failed jobs**, which reruns only **go-live**.
 
 ## Legal and Ethical Considerations
 

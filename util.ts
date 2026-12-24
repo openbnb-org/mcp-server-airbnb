@@ -27,19 +27,10 @@ export function decodeListingId(encoded: unknown): string | undefined {
 /**
  * Pull the price breakdown out of a search result while it still has structure.
  *
- * `explanationData.priceDetails` is an array of line GROUPS, each holding typed
- * items — `DefaultExplanationLineItem` for the nightly subtotal,
- * `DiscountedExplanationLineItem` for a reduction, `HighlightExplanationLineItem`
- * for the post-discount summary. `flattenArraysInObject` joins the whole tree into
- * one string, which loses the grouping, the types, and the sign of a discount:
- *
- *   "3 nights x $890.67: $2,672.00, Special offer: -$52.50, ..."
- *
- * It also drops `accessibilityLabel`, which is the only place Airbnb states whether
- * a total excludes tax ("$2,522.00 total before taxes"). That label appears only on
- * highlight items, so it is present only when a listing has an active discount —
- * surfaced opportunistically here rather than promised, because it genuinely is not
- * available for every listing.
+ * Preserve ordered descriptions and price strings from the line groups, with
+ * discount and total types when Airbnb supplies a recognized __typename.
+ * Keep a before-taxes accessibility label verbatim when supplied; absence does
+ * not establish whether taxes are included.
  *
  * MUST be called before `cleanObject`, which strips the `__typename` this reads.
  * Returns null when there is nothing structured to report.
@@ -59,11 +50,14 @@ export function extractPriceBreakdown(raw: any): any | null {
   for (const group of groups) {
     const items = Array.isArray(group?.items) ? group.items : [];
     for (const item of items) {
-      if (!item?.description && !item?.priceString) continue;
-      const type = TYPES[item?.__typename];
+      const description = typeof item?.description === "string" ? item.description : undefined;
+      const price = typeof item?.priceString === "string" ? item.priceString : undefined;
+      if (!description && !price) continue;
+      const type = typeof item?.__typename === "string" && Object.prototype.hasOwnProperty.call(TYPES, item.__typename)
+        ? TYPES[item.__typename] : undefined;
       lineItems.push({
-        description: item.description,
-        price: item.priceString,
+        ...(description ? { description } : {}),
+        ...(price ? { price } : {}),
         ...(type ? { type } : {}),
       });
       // e.g. "$2,522.00 total before taxes"
@@ -315,17 +309,26 @@ export function keyAmenityGroups(section: any): any {
   return { ...section, seeAllAmenitiesGroups: keyed };
 }
 
+// Normalize a localized field to its string across all known shapes:
+// plain string | { localizedContent } | { text }
+function localizedStr(v: any): string | undefined {
+  const s = typeof v === "string" ? v : v?.localizedContent ?? v?.text;
+  // Anything non-string would stringify to "[object Object]" downstream; an empty
+  // string must read as missing so the legacy key below still gets its turn.
+  return typeof s === "string" && s !== "" ? s : undefined;
+}
+
 export function extractHighlights(pdp: any): any | null {
   const highlights = pdp?.highlights;
   if (!Array.isArray(highlights) || highlights.length === 0) return null;
   const mapped = highlights
     .map((h: any) => {
-      const title = h?.title;
+      // Live payloads now use headline/body; older ones used title/subtitle. Accept both.
+      const title = localizedStr(h?.headline) ?? localizedStr(h?.title);
       // Interpolating first would turn a missing title into the literal string
       // "null: Free parking on premises", which .filter(Boolean) cannot catch.
       if (!title) return null;
-      // Airbnb has shipped this as both a plain string and a { text } object.
-      const sub = typeof h?.subtitle === "string" ? h.subtitle : h?.subtitle?.text;
+      const sub = localizedStr(h?.body) ?? localizedStr(h?.subtitle);
       return sub ? `${title}: ${sub}` : title;
     })
     .filter(Boolean);

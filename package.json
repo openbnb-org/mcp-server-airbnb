@@ -1,14 +1,26 @@
 {
   "name": "@openbnb/mcp-server-airbnb",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "MCP server for Airbnb search and listing details",
+  "mcpName": "io.github.openbnb-org/mcp-server-airbnb",
+  "homepage": "https://github.com/openbnb-org/mcp-server-airbnb#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openbnb-org/mcp-server-airbnb.git"
+  },
+  "bugs": {
+    "url": "https://github.com/openbnb-org/mcp-server-airbnb/issues"
+  },
   "license": "MIT",
   "type": "module",
   "author": "OpenBnB (https://openbnb.org)",
   "keywords": [
     "airbnb",
     "vacation rental",
-    "travel"
+    "travel",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol"
   ],
   "publishConfig": {
     "access": "public"
@@ -23,24 +35,27 @@
   ],
   "scripts": {
     "build": "node sync-version.js && tsc && shx chmod +x dist/*.js",
-    "pack": "npm run build && npx @anthropic-ai/mcpb pack . dist/mcp-server-airbnb.mcpb",
+    "pack": "npm run build && npx -y @anthropic-ai/mcpb@2.1.2 pack . dist/mcp-server-airbnb.mcpb",
     "prepare": "npm run build",
-    "version": "node sync-version.js && git add manifest.json",
+    "version": "node sync-version.js && git add manifest.json server.json",
     "pretest": "npm run build",
-    "test": "node --test test/**/*.test.mjs",
+    "test": "node --test test/*.test.mjs",
+    "pretest:live": "npm run build",
+    "test:live": "node test-extension.js && node test-amenities.js",
     "watch": "tsc --watch",
     "sync-version": "node sync-version.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "cheerio": "^1.0.0",
-    "node-fetch": "^3.3.2",
     "robots-parser": "^3.0.1"
   },
   "devDependencies": {
     "@types/node": "^22.13.9",
-    "@types/node-fetch": "^2.6.12",
-    "shx": "^0.3.4",
-    "typescript": "^5.8.2"
+    "shx": "^0.4.0",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
