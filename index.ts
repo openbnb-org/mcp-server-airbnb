@@ -704,9 +704,6 @@ async function handleAirbnbListingDetails(params: any) {
       cancellationPolicyTitle: true,
       cancellationPolicyForDisplay: true,
       houseRulesTitle: true,
-      houseRules: {
-        title: true
-      },
       houseRulesSections: {
         title: true,
         items: {
@@ -814,8 +811,7 @@ async function handleAirbnbListingDetails(params: any) {
         }
       }
 
-      // House rules: POLICIES_DEFAULT is still usually populated, but when it is a
-      // bare stub (or dropped), recover a labeled form via extractHouseRules.
+      // Use labeled preview rules only when the populated section has no full rules.
       const policiesSection = sections.find((s: any) => s.sectionId === "POLICIES_DEFAULT")?.section;
       const houseRules = extractHouseRules(policiesSection);
       if (houseRules) {
