@@ -360,8 +360,12 @@ function isPathAllowed(path: string): boolean {
 
   try {
     const robots = robotsParser(`${BASE_URL}/robots.txt`, robotsTxtContent);
-    const allowed = robots.isAllowed(path, USER_AGENT);
-    
+    // robots-parser returns undefined for a bare path, so match the absolute URL.
+    // Input that doesn't resolve to exactly that URL ("//host/...") stays disallowed.
+    const url = `${BASE_URL}${path}`;
+    const isSameOriginPath = URL.canParse(path, BASE_URL) && new URL(path, BASE_URL).href === url;
+    const allowed = isSameOriginPath && robots.isAllowed(url, USER_AGENT);
+
     if (!allowed) {
       log('warn', 'Path disallowed by robots.txt', { path, userAgent: USER_AGENT });
     }
