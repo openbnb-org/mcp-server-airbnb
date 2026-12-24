@@ -1,12 +1,9 @@
 /**
  * Decode a `demandStayListing.id` — base64 of `"DemandStayListing:<numeric id>"`.
  *
- * The decode cannot be trusted on its own. `Buffer.from(x, "base64")` does not throw on
- * invalid input; it silently skips characters outside the alphabet and decodes whatever
- * remains. So `"Q29ycnVwdDox-MjM0NQ=="` — malformed, because of the hyphen — still decodes
- * cleanly to `"Corrupt:12345"`, and a naive `split(":")[1]` hands back the plausible-looking
- * id `12345` for a listing that does not exist. A try/catch cannot help, because nothing
- * throws.
+ * The decode cannot be trusted on its own. `Buffer.from(x, "base64")` accepts input
+ * permissively, so successful decoding does not guarantee a valid listing ID.
+ * A try/catch alone cannot validate the decoded entity or its ID.
  *
  * The guard is therefore on the decoded VALUE, not on the encoding: it must be exactly the
  * entity we expect. Returns undefined otherwise, so the caller omits the id rather than

@@ -144,10 +144,8 @@ test("end-to-end compaction combines both effects", () => {
 // --- BLOCKER: base64 decoding must not fabricate a listing id ---
 
 test("compactSearchResult rejects a corrupt id that decodes to a colon-bearing string", () => {
-  // Buffer.from(x, "base64") does NOT throw on invalid input - it silently skips
-  // invalid characters and decodes the rest. The hyphen here is ignored, so this
-  // garbage decodes cleanly to "Corrupt:12345" and a naive split(":")[1] yields the
-  // plausible-looking id "12345" for a listing that does not exist.
+  // Buffer.from(x, "base64") accepts input permissively, so successful decoding
+  // does not guarantee a valid listing ID. This decoded value must be rejected.
   const corrupt = { demandStayListing: { id: "Q29ycnVwdDox-MjM0NQ==" } };
   const out = compactSearchResult(corrupt, BASE);
   assert.ok(!("id" in out), "a corrupt id must be omitted, never guessed");
