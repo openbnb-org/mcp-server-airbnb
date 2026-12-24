@@ -6,6 +6,13 @@ export function cleanObject(obj: any) {
       cleanObject(obj[key]);
     }
   });
+  // `delete` leaves a hole in an array, which still prints as null. Close the gaps
+  // in place; forEach skips holes.
+  if (Array.isArray(obj)) {
+    let length = 0;
+    obj.forEach(value => { obj[length++] = value; });
+    obj.length = length;
+  }
 }
 
 export function diagnoseJsonPath(data: any, path: string[]): string {
