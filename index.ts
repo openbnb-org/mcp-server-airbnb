@@ -9,7 +9,6 @@ import {
   McpError,
   ErrorCode,
 } from "@modelcontextprotocol/sdk/types.js";
-import fetch from "node-fetch";
 import * as cheerio from "cheerio";
 import { cleanObject, flattenArraysInObject, pickBySchema, diagnoseJsonPath, findPdpPresentation, extractAmenities, extractHighlights, keyAmenityGroups, findNodeLocation, extractLocationCoordinate, recoverLocationSection } from "./util.js";
 import robotsParser from "robots-parser";
@@ -36,6 +35,12 @@ const VERSION = getVersion();
 const AIRBNB_SEARCH_TOOL: Tool = {
   name: "airbnb_search",
   description: "Search for Airbnb listings with various filters and pagination. Provide direct links to the user",
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true
+  },
   inputSchema: {
     type: "object",
     properties: {
@@ -100,6 +105,12 @@ const AIRBNB_SEARCH_TOOL: Tool = {
 const AIRBNB_LISTING_DETAILS_TOOL: Tool = {
   name: "airbnb_listing_details",
   description: "Get detailed information about a specific Airbnb listing. Provide direct links to the user",
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true
+  },
   inputSchema: {
     type: "object",
     properties: {
@@ -644,7 +655,7 @@ async function handleAirbnbListingDetails(params: any) {
   } = params;
 
   // Build listing URL
-  const listingUrl = new URL(`${BASE_URL}/rooms/${id}`);
+  const listingUrl = new URL(`${BASE_URL}/rooms/${encodeURIComponent(id)}`);
   
   // Add query parameters
   if (checkin) listingUrl.searchParams.append("check_in", checkin);
@@ -789,12 +800,8 @@ async function handleAirbnbListingDetails(params: any) {
         }
       }
 
-      // LOCATION_DEFAULT gets the same fromPdp-style recovery, but its source is a
-      // sibling branch of the node (node.location) rather than node.pdpPresentation,
-      // so Airbnb can stub it independently of the amenities/highlights move. Without
-      // this, a stubbed section silently reports success with no coordinates - the
-      // exact failure mode that killed mcp.openbnb.ai.
-      const locationCoordinate = extractLocationCoordinate(findNodeLocation(clientData));
+      // Recover missing location coordinates only from the requested listing.
+      const locationCoordinate = extractLocationCoordinate(findNodeLocation(clientData, String(id)));
       if (locationCoordinate) {
         const before = extracted.find((s: any) => s.id === "LOCATION_DEFAULT");
         const alreadyHadCoords = before && Number.isFinite(before.lat) && Number.isFinite(before.lng);

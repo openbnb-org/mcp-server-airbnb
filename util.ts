@@ -99,22 +99,27 @@ export function findPdpPresentation(clientData: any): any | null {
 }
 
 /**
- * Airbnb also stubs LOCATION_DEFAULT under the same client-side-rendering move that
- * hits AMENITIES_DEFAULT and HIGHLIGHTS_DEFAULT — sectionContentStatus COMPLETE, but
- * the section carries no coordinates. Unlike those two, LOCATION_DEFAULT's recovery
- * source is not `pdpPresentation` — it's a sibling branch of the same node:
- *
- *   niobeClientData[i][1].data.node.location
- *
- * Mirrors findPdpPresentation exactly (same loop, same "don't hardcode the index"
- * reasoning), just pointed at a different field of the same node.
+ * Find a location belonging to the requested listing, skipping unrelated nodes
+ * and incomplete coordinates. Missing or unrecognized node IDs cannot establish
+ * which listing owns the location, so they do not qualify for recovery.
  */
-export function findNodeLocation(clientData: any): any | null {
+export function findNodeLocation(clientData: any, listingId: string): any | null {
   const entries = clientData?.niobeClientData;
-  if (!Array.isArray(entries)) return null;
+  if (!Array.isArray(entries) || !/^[0-9]+$/.test(listingId)) return null;
   for (const entry of entries) {
-    const location = entry?.[1]?.data?.node?.location;
-    if (location && typeof location === "object") return location;
+    const node = entry?.[1]?.data?.node;
+    if (typeof node?.id !== "string") continue;
+    let id = node.id;
+    if (id !== listingId) {
+      try {
+        const decoded = atob(id).split(":");
+        if (decoded.length !== 2 || !["StayListing", "DemandStayListing"].includes(decoded[0])) continue;
+        id = decoded[1];
+      } catch {
+        continue;
+      }
+    }
+    if (id === listingId && extractLocationCoordinate(node.location)) return node.location;
   }
   return null;
 }
@@ -140,7 +145,7 @@ export function extractLocationCoordinate(location: any): { lat: number; lng: nu
  * unchanged rather than stripped or fabricated.
  */
 export function recoverLocationSection(sections: any[], coordinate: { lat: number; lng: number } | null): any[] {
-  if (!coordinate) return sections;
+  if (!Number.isFinite(coordinate?.lat) || !Number.isFinite(coordinate?.lng)) return sections;
 
   const hasCoords = (section: any) =>
     Number.isFinite(section?.lat) && Number.isFinite(section?.lng);
@@ -150,7 +155,7 @@ export function recoverLocationSection(sections: any[], coordinate: { lat: numbe
     if (section?.id !== "LOCATION_DEFAULT") return section;
     found = true;
     if (hasCoords(section)) return section;
-    return { id: section.id, ...coordinate };
+    return { ...section, ...coordinate };
   });
 
   if (!found) {
@@ -236,17 +241,26 @@ export function keyAmenityGroups(section: any): any {
   return { ...section, seeAllAmenitiesGroups: keyed };
 }
 
+// Normalize a localized field to its string across all known shapes:
+// plain string | { localizedContent } | { text }
+function localizedStr(v: any): string | undefined {
+  const s = typeof v === "string" ? v : v?.localizedContent ?? v?.text;
+  // Anything non-string would stringify to "[object Object]" downstream; an empty
+  // string must read as missing so the legacy key below still gets its turn.
+  return typeof s === "string" && s !== "" ? s : undefined;
+}
+
 export function extractHighlights(pdp: any): any | null {
   const highlights = pdp?.highlights;
   if (!Array.isArray(highlights) || highlights.length === 0) return null;
   const mapped = highlights
     .map((h: any) => {
-      const title = h?.title;
+      // Live payloads now use headline/body; older ones used title/subtitle. Accept both.
+      const title = localizedStr(h?.headline) ?? localizedStr(h?.title);
       // Interpolating first would turn a missing title into the literal string
       // "null: Free parking on premises", which .filter(Boolean) cannot catch.
       if (!title) return null;
-      // Airbnb has shipped this as both a plain string and a { text } object.
-      const sub = typeof h?.subtitle === "string" ? h.subtitle : h?.subtitle?.text;
+      const sub = localizedStr(h?.body) ?? localizedStr(h?.subtitle);
       return sub ? `${title}: ${sub}` : title;
     })
     .filter(Boolean);

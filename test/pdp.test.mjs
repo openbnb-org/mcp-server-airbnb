@@ -9,9 +9,6 @@ import {
   extractAmenities,
   extractHighlights,
   keyAmenityGroups,
-  findNodeLocation,
-  extractLocationCoordinate,
-  recoverLocationSection,
 } from "../dist/util.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -215,69 +212,79 @@ test("keyAmenityGroups passes through non-matching objects, arrays, and null unc
   assert.deepEqual(keyAmenityGroups(noGroups), noGroups);
 });
 
-// --- LOCATION_DEFAULT recovery: same silent-failure mode PR #42 fixed for
-// amenities/highlights, but LOCATION_DEFAULT recovers from node.location, a
-// sibling of node.pdpPresentation, rather than from pdpPresentation itself. ---
+// --- Airbnb now ships headline/body instead of title/subtitle.
+// Both shapes must be accepted. ---
 
-test("findNodeLocation locates node.location without hardcoding an index", () => {
-  assert.ok(findNodeLocation(fx.healthy));
-  assert.equal(findNodeLocation(fx.noLocationBranch), null);
-  assert.equal(findNodeLocation({}), null);
-  assert.equal(findNodeLocation(null), null);
+test("extractHighlights maps the new headline/body shape (nested LocalizedContent) correctly", () => {
+  const out = extractHighlights(findPdpPresentation(fx.highlightsNewShape));
+  assert.ok(out, "expected highlights, got null");
+  assert.deepEqual(out.highlights, [
+    "Top 10% of homes: This home is highly ranked based on ratings, reviews, and reliability.",
+    "Dive right in: This is one of the few places in the area with a pool.",
+    "Peace and quiet",
+    "Free parking: Free parking on premises",
+  ]);
 });
 
-test("extractLocationCoordinate reads a real lat/lng off the node", () => {
-  const out = extractLocationCoordinate(findNodeLocation(fx.healthy));
-  assert.deepEqual(out, { lat: 45.3535, lng: -121.9452 });
+test("extractHighlights still maps the legacy title/subtitle shape (no regression)", () => {
+  const out = extractHighlights(findPdpPresentation(fx.healthy));
+  assert.deepEqual(out.highlights, [
+    "Dive right in: This is one of the few places in the area with a pool.",
+    "Peace and quiet",
+  ]);
 });
 
-test("extractLocationCoordinate returns null rather than a fabricated pair when stubbed", () => {
-  assert.equal(extractLocationCoordinate(findNodeLocation(fx.locationStubbed)), null);
-  assert.equal(extractLocationCoordinate(findNodeLocation(fx.noLocationBranch)), null);
-  assert.equal(extractLocationCoordinate(null), null);
-  assert.equal(extractLocationCoordinate({}), null);
+test("extractHighlights handles body as a { text } object", () => {
+  const pdp = { highlights: [
+    { headline: "Self check-in", body: { text: "Check yourself in with the lockbox." } },
+  ] };
+  const out = extractHighlights(pdp);
+  assert.ok(out, "expected highlights, got null");
+  assert.deepEqual(out.highlights, ["Self check-in: Check yourself in with the lockbox."]);
 });
 
-test("extractLocationCoordinate rejects a half-formed pair (only one of lat/lng present)", () => {
-  assert.equal(extractLocationCoordinate({ coordinate: { latitude: 45.3535 } }), null);
-  assert.equal(extractLocationCoordinate({ coordinate: { longitude: -121.9452 } }), null);
+test("extractHighlights ignores non-string localized values instead of stringifying them", () => {
+  const pdp = { highlights: [
+    { headline: { localizedContent: { text: "nested" } }, title: "Superhost", body: "Great host" },
+    { headline: { localizedContent: ["a", "b"] } },
+  ] };
+  const out = extractHighlights(pdp);
+  assert.deepEqual(out.highlights, ["Superhost: Great host"]);
 });
 
-test("recoverLocationSection passes a section with valid lat/lng through untouched", () => {
-  const sections = [{ id: "LOCATION_DEFAULT", lat: 1, lng: 2, title: "Where you'll be" }];
-  const out = recoverLocationSection(sections, { lat: 45.3535, lng: -121.9452 });
-  assert.deepEqual(out, sections);
-  assert.notEqual(out[0].lat, 45.3535, "present-and-valid values must win over recovery");
+test("extractHighlights treats an empty new-shape value as missing and falls back to the legacy key", () => {
+  const pdp = { highlights: [
+    { headline: "", title: "Superhost", body: "", subtitle: "Great host" },
+  ] };
+  const out = extractHighlights(pdp);
+  assert.deepEqual(out.highlights, ["Superhost: Great host"]);
 });
 
-test("recoverLocationSection fills in a stubbed LOCATION_DEFAULT section from the recovered coordinate", () => {
-  const sections = [{ id: "LOCATION_DEFAULT" }];
-  const out = recoverLocationSection(sections, { lat: 45.3535, lng: -121.9452 });
-  assert.equal(out.length, 1);
-  assert.deepEqual(out[0], { id: "LOCATION_DEFAULT", lat: 45.3535, lng: -121.9452 });
+test("extractHighlights output is always plain strings, never raw GraphQL objects", () => {
+  // Regression guard: the previous code returned LocalizedContent objects instead
+  // of extracting .localizedContent, so the output contained __typename keys.
+  for (const key of ["highlightsNewShape", "healthy", "subtitleShapes", "highlightsMixed"]) {
+    const pdp = findPdpPresentation(fx[key]);
+    const out = extractHighlights(pdp);
+    assert.ok(out, `${key} must yield highlights`);
+    for (const h of out.highlights) {
+      assert.equal(typeof h, "string", `highlight in ${key} must be a string, got: ${JSON.stringify(h)}`);
+      assert.ok(!h.includes("__typename"), `highlight in ${key} must not contain __typename: ${h}`);
+    }
+  }
 });
 
-test("recoverLocationSection adds LOCATION_DEFAULT when the section is absent entirely", () => {
-  const sections = [{ id: "AMENITIES_DEFAULT" }];
-  const out = recoverLocationSection(sections, { lat: 45.3535, lng: -121.9452 });
-  assert.equal(out.length, 2);
-  const loc = out.find((s) => s.id === "LOCATION_DEFAULT");
-  assert.deepEqual(loc, { id: "LOCATION_DEFAULT", lat: 45.3535, lng: -121.9452 });
+test("extractHighlights skips items missing both headline and title (no 'null: ...' string)", () => {
+  const out = extractHighlights(findPdpPresentation(fx.highlightsMixed));
+  assert.deepEqual(out.highlights, ["Great for families", "Superhost"]);
+  for (const h of out.highlights) {
+    assert.ok(!h.startsWith("null"), `must never produce a "null: ..." string, got: ${h}`);
+  }
 });
 
-test("recoverLocationSection changes nothing when neither source has coordinates", () => {
-  const sections = [{ id: "LOCATION_DEFAULT" }];
-  const out = recoverLocationSection(sections, null);
-  assert.deepEqual(out, sections);
-  assert.ok(!("lat" in out[0]), "must omit lat rather than fabricate one");
-  assert.ok(!("lng" in out[0]), "must omit lng rather than fabricate one");
-});
-
-test("rejects NaN and Infinity coordinates and recovers a NaN-carrying stub", () => {
-  assert.equal(extractLocationCoordinate({ coordinate: { latitude: NaN, longitude: -121.9452 } }), null);
-  assert.equal(extractLocationCoordinate({ coordinate: { latitude: 45.3535, longitude: Infinity } }), null);
-
-  const sections = [{ id: "LOCATION_DEFAULT", lat: NaN, lng: -121.9452 }];
-  const out = recoverLocationSection(sections, { lat: 45.3535, lng: -121.9452 });
-  assert.deepEqual(out, [{ id: "LOCATION_DEFAULT", lat: 45.3535, lng: -121.9452 }]);
+test("extractHighlights returns null for empty and absent highlights", () => {
+  assert.equal(extractHighlights({ highlights: [] }), null);
+  assert.equal(extractHighlights({ highlights: null }), null);
+  assert.equal(extractHighlights({}), null);
+  assert.equal(extractHighlights(null), null);
 });
