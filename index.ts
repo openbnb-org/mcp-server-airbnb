@@ -10,7 +10,7 @@ import {
   ErrorCode,
 } from "@modelcontextprotocol/sdk/types.js";
 import * as cheerio from "cheerio";
-import { cleanObject, flattenArraysInObject, pickBySchema, diagnoseJsonPath, findPdpPresentation, extractAmenities, extractHighlights, keyAmenityGroups } from "./util.js";
+import { cleanObject, flattenArraysInObject, pickBySchema, diagnoseJsonPath, findPdpPresentation, extractAmenities, extractHighlights, keyAmenityGroups, findNodeLocation, extractLocationCoordinate, recoverLocationSection } from "./util.js";
 import robotsParser from "robots-parser";
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -798,6 +798,15 @@ async function handleAirbnbListingDetails(params: any) {
             extracted.push({ id: sectionId, ...flattenArraysInObject(keyAmenityGroups(replacement.value)) });
           }
         }
+      }
+
+      // Recover missing location coordinates only from the requested listing.
+      const locationCoordinate = extractLocationCoordinate(findNodeLocation(clientData, String(id)));
+      if (locationCoordinate) {
+        const before = extracted.find((s: any) => s.id === "LOCATION_DEFAULT");
+        const alreadyHadCoords = before && Number.isFinite(before.lat) && Number.isFinite(before.lng);
+        extracted = recoverLocationSection(extracted, locationCoordinate);
+        if (!alreadyHadCoords) recovered.push("LOCATION_DEFAULT");
       }
 
       details = extracted;

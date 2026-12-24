@@ -99,6 +99,72 @@ export function findPdpPresentation(clientData: any): any | null {
 }
 
 /**
+ * Find a location belonging to the requested listing, skipping unrelated nodes
+ * and incomplete coordinates. Missing or unrecognized node IDs cannot establish
+ * which listing owns the location, so they do not qualify for recovery.
+ */
+export function findNodeLocation(clientData: any, listingId: string): any | null {
+  const entries = clientData?.niobeClientData;
+  if (!Array.isArray(entries) || !/^[0-9]+$/.test(listingId)) return null;
+  for (const entry of entries) {
+    const node = entry?.[1]?.data?.node;
+    if (typeof node?.id !== "string") continue;
+    let id = node.id;
+    if (id !== listingId) {
+      try {
+        const decoded = atob(id).split(":");
+        if (decoded.length !== 2 || !["StayListing", "DemandStayListing"].includes(decoded[0])) continue;
+        id = decoded[1];
+      } catch {
+        continue;
+      }
+    }
+    if (id === listingId && extractLocationCoordinate(node.location)) return node.location;
+  }
+  return null;
+}
+
+/**
+ * Pull {lat, lng} off a `location` node. Both coordinates must be present and
+ * numeric — a lone lat or lng is not a usable location, and emitting a half-formed
+ * pair would let a caller mistake it for a real one. Returns null rather than
+ * fabricating a value when the branch is stubbed, empty, or absent.
+ */
+export function extractLocationCoordinate(location: any): { lat: number; lng: number } | null {
+  const lat = location?.coordinate?.latitude;
+  const lng = location?.coordinate?.longitude;
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+
+/**
+ * Apply the recovered coordinate to LOCATION_DEFAULT, following the same
+ * replace-the-stub / add-if-absent shape as the fromPdp recovery in
+ * handleAirbnbListingDetails. A section that already carries valid lat/lng passes
+ * through untouched — present-and-valid values always win over recovery. When
+ * `coordinate` is null (recovery found nothing either), the sections are returned
+ * unchanged rather than stripped or fabricated.
+ */
+export function recoverLocationSection(sections: any[], coordinate: { lat: number; lng: number } | null): any[] {
+  if (!Number.isFinite(coordinate?.lat) || !Number.isFinite(coordinate?.lng)) return sections;
+
+  const hasCoords = (section: any) =>
+    Number.isFinite(section?.lat) && Number.isFinite(section?.lng);
+
+  let found = false;
+  const result = sections.map((section: any) => {
+    if (section?.id !== "LOCATION_DEFAULT") return section;
+    found = true;
+    if (hasCoords(section)) return section;
+    return { ...section, ...coordinate };
+  });
+
+  if (!found) {
+    result.push({ id: "LOCATION_DEFAULT", ...coordinate });
+  }
+  return result;
+}
+
+/**
  * Amenity groups, preserving each item's `available` flag.
  *
  * The flag is the whole point: Airbnb renders unavailable amenities struck through,
