@@ -1,0 +1,44 @@
+# Weekly version updates for the GitHub Actions in .github/workflows (pinned
+# by commit SHA, so nothing else would tell us about new releases) and for
+# npm dependencies. Updates wait 7 days after a release before Dependabot
+# proposes them, so a compromised release has time to be caught and pulled.
+#
+# Minor and patch updates are grouped into one PR per group. Major updates
+# get their own PRs.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: fix(deps)
+      prefix-development: chore(deps-dev)
+    groups:
+      production:
+        dependency-type: production
+        update-types: [minor, patch]
+      development:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # Node 22 is the minimum supported version. Keeping its types stops code
+      # from using APIs that only newer Node versions have.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
