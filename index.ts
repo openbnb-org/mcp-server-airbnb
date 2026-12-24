@@ -314,7 +314,10 @@ const IGNORE_ROBOTS_TXT = process.env.IGNORE_ROBOTS_TXT === "true" || process.ar
 const DISABLE_GEOCODING = process.env.DISABLE_GEOCODING === "true";
 
 const robotsErrorMessage = "This path is disallowed by Airbnb's robots.txt to this User-agent. You may or may not want to run the server with '--ignore-robots-txt' args"
+const robotsUnreadMessage = "Airbnb's robots.txt did not finish downloading in time, so this request was not made. Try again to reload it."
 let robotsTxtContent = "";
+// robots.txt answered 2xx but its body missed the deadline, so there are rules we have not read.
+let robotsTxtBodyTimedOut = false;
 
 // Enhanced robots.txt fetch with timeout and error handling
 async function fetchRobotsTxt() {
@@ -323,39 +326,47 @@ async function fetchRobotsTxt() {
     return;
   }
 
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let response: Response | undefined;
+  const controller = new AbortController();
   try {
     log('info', 'Fetching robots.txt from Airbnb');
     
-    // Add timeout to prevent hanging
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
+    // Add timeout to prevent hanging. It stays armed until the body is read.
+    timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
     
-    const response = await fetch(`${BASE_URL}/robots.txt`, {
+    response = await fetch(`${BASE_URL}/robots.txt`, {
       headers: {
         "User-Agent": USER_AGENT,
       },
       signal: controller.signal
     });
     
-    clearTimeout(timeoutId);
-    
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
     
     robotsTxtContent = await response.text();
+    robotsTxtBodyTimedOut = false;
     log('info', 'Successfully fetched robots.txt');
   } catch (error) {
-    log('warn', 'Error fetching robots.txt, assuming all paths allowed', {
+    // Rules already loaded by another call are kept.
+    robotsTxtBodyTimedOut = response?.ok === true && controller.signal.aborted;
+    const outcome = robotsTxtContent ? 'keeping the rules already loaded'
+      : robotsTxtBodyTimedOut ? 'blocking page requests until it loads'
+      : 'assuming all paths allowed';
+    log('warn', `Error fetching robots.txt, ${outcome}`, {
       error: error instanceof Error ? error.message : String(error)
     });
-    robotsTxtContent = ""; // Empty robots.txt means everything is allowed
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
 function isPathAllowed(path: string): boolean {  
   if (!robotsTxtContent) {
-    return true; // If we couldn't fetch robots.txt, assume allowed
+    // If we couldn't fetch robots.txt, assume allowed, unless its body timed out
+    return !robotsTxtBodyTimedOut;
   }
 
   try {
@@ -492,7 +503,7 @@ async function handleAirbnbSearch(params: any) {
       content: [{
         type: "text",
         text: JSON.stringify({
-          error: robotsErrorMessage,
+          error: robotsTxtContent ? robotsErrorMessage : robotsUnreadMessage,
           url: searchUrl.toString(),
           suggestion: "Consider enabling 'ignore_robots_txt' in extension settings if needed for testing"
         }, null, 2)
@@ -683,7 +694,7 @@ async function handleAirbnbListingDetails(params: any) {
       content: [{
         type: "text",
         text: JSON.stringify({
-          error: robotsErrorMessage,
+          error: robotsTxtContent ? robotsErrorMessage : robotsUnreadMessage,
           url: listingUrl.toString(),
           suggestion: "Consider enabling 'ignore_robots_txt' in extension settings if needed for testing"
         }, null, 2)
