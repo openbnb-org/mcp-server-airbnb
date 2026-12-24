@@ -9,7 +9,6 @@ import {
   McpError,
   ErrorCode,
 } from "@modelcontextprotocol/sdk/types.js";
-import fetch from "node-fetch";
 import * as cheerio from "cheerio";
 import { cleanObject, flattenArraysInObject, pickBySchema, diagnoseJsonPath, findPdpPresentation, extractAmenities, extractHighlights, keyAmenityGroups, compactSearchResult, decodeListingId } from "./util.js";
 import robotsParser from "robots-parser";
@@ -36,6 +35,12 @@ const VERSION = getVersion();
 const AIRBNB_SEARCH_TOOL: Tool = {
   name: "airbnb_search",
   description: "Search for Airbnb listings with various filters and pagination. Provide direct links to the user",
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true
+  },
   inputSchema: {
     type: "object",
     properties: {
@@ -94,7 +99,7 @@ const AIRBNB_SEARCH_TOOL: Tool = {
       },
       compact: {
         type: "boolean",
-        description: "Return a flattened result shape and unindented JSON. Same information, roughly 60% fewer tokens. Recommended when results are read by a model rather than parsed by code."
+        description: "Return selected listing fields in a flattened result shape with unindented JSON. Defaults to false."
       }
     },
     required: ["location"]
@@ -104,6 +109,12 @@ const AIRBNB_SEARCH_TOOL: Tool = {
 const AIRBNB_LISTING_DETAILS_TOOL: Tool = {
   name: "airbnb_listing_details",
   description: "Get detailed information about a specific Airbnb listing. Provide direct links to the user",
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true
+  },
   inputSchema: {
     type: "object",
     properties: {
@@ -617,7 +628,7 @@ async function handleAirbnbSearch(params: any) {
     return {
       content: [{
         type: "text",
-        // Indentation is ~25% of this response and buys a reader nothing.
+        // Preserve pretty JSON for callers using the default response shape.
         text: compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2)
       }],
       isError: false
@@ -655,7 +666,7 @@ async function handleAirbnbListingDetails(params: any) {
   } = params;
 
   // Build listing URL
-  const listingUrl = new URL(`${BASE_URL}/rooms/${id}`);
+  const listingUrl = new URL(`${BASE_URL}/rooms/${encodeURIComponent(id)}`);
   
   // Add query parameters
   if (checkin) listingUrl.searchParams.append("check_in", checkin);
