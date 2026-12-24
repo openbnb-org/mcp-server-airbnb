@@ -1,4 +1,6 @@
 import test from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -213,6 +215,83 @@ test("keyAmenityGroups passes through non-matching objects, arrays, and null unc
   assert.deepEqual(keyAmenityGroups(noGroups), noGroups);
 });
 
+// --- Airbnb now ships headline/body instead of title/subtitle.
+// Both shapes must be accepted. ---
+
+test("extractHighlights maps the new headline/body shape (nested LocalizedContent) correctly", () => {
+  const out = extractHighlights(findPdpPresentation(fx.highlightsNewShape));
+  assert.ok(out, "expected highlights, got null");
+  assert.deepEqual(out.highlights, [
+    "Top 10% of homes: This home is highly ranked based on ratings, reviews, and reliability.",
+    "Dive right in: This is one of the few places in the area with a pool.",
+    "Peace and quiet",
+    "Free parking: Free parking on premises",
+  ]);
+});
+
+test("extractHighlights still maps the legacy title/subtitle shape (no regression)", () => {
+  const out = extractHighlights(findPdpPresentation(fx.healthy));
+  assert.deepEqual(out.highlights, [
+    "Dive right in: This is one of the few places in the area with a pool.",
+    "Peace and quiet",
+  ]);
+});
+
+test("extractHighlights handles body as a { text } object", () => {
+  const pdp = { highlights: [
+    { headline: "Self check-in", body: { text: "Check yourself in with the lockbox." } },
+  ] };
+  const out = extractHighlights(pdp);
+  assert.ok(out, "expected highlights, got null");
+  assert.deepEqual(out.highlights, ["Self check-in: Check yourself in with the lockbox."]);
+});
+
+test("extractHighlights ignores non-string localized values instead of stringifying them", () => {
+  const pdp = { highlights: [
+    { headline: { localizedContent: { text: "nested" } }, title: "Superhost", body: "Great host" },
+    { headline: { localizedContent: ["a", "b"] } },
+  ] };
+  const out = extractHighlights(pdp);
+  assert.deepEqual(out.highlights, ["Superhost: Great host"]);
+});
+
+test("extractHighlights treats an empty new-shape value as missing and falls back to the legacy key", () => {
+  const pdp = { highlights: [
+    { headline: "", title: "Superhost", body: "", subtitle: "Great host" },
+  ] };
+  const out = extractHighlights(pdp);
+  assert.deepEqual(out.highlights, ["Superhost: Great host"]);
+});
+
+test("extractHighlights output is always plain strings, never raw GraphQL objects", () => {
+  // Regression guard: the previous code returned LocalizedContent objects instead
+  // of extracting .localizedContent, so the output contained __typename keys.
+  for (const key of ["highlightsNewShape", "healthy", "subtitleShapes", "highlightsMixed"]) {
+    const pdp = findPdpPresentation(fx[key]);
+    const out = extractHighlights(pdp);
+    assert.ok(out, `${key} must yield highlights`);
+    for (const h of out.highlights) {
+      assert.equal(typeof h, "string", `highlight in ${key} must be a string, got: ${JSON.stringify(h)}`);
+      assert.ok(!h.includes("__typename"), `highlight in ${key} must not contain __typename: ${h}`);
+    }
+  }
+});
+
+test("extractHighlights skips items missing both headline and title (no 'null: ...' string)", () => {
+  const out = extractHighlights(findPdpPresentation(fx.highlightsMixed));
+  assert.deepEqual(out.highlights, ["Great for families", "Superhost"]);
+  for (const h of out.highlights) {
+    assert.ok(!h.startsWith("null"), `must never produce a "null: ..." string, got: ${h}`);
+  }
+});
+
+test("extractHighlights returns null for empty and absent highlights", () => {
+  assert.equal(extractHighlights({ highlights: [] }), null);
+  assert.equal(extractHighlights({ highlights: null }), null);
+  assert.equal(extractHighlights({}), null);
+  assert.equal(extractHighlights(null), null);
+});
+
 // --- photo tour (mediaTour / sleepingArrangements / bathroomsTour): per-room
 // amenity fingerprint is the primary payload, not the images. A listing can claim
 // N bedrooms while one "bedroom" stop is missing the amenities its peers all carry
@@ -341,4 +420,79 @@ test("extractMediaTour still returns a stop's captions when name is missing", ()
   assert.ok(!("name" in stop), "missing name must omit name key");
   assert.deepEqual(stop.captions, ["A nice room"]);
   assert.deepEqual(stop.amenities, ["Some amenity"]);
+});
+
+// Exercise the actual stdio handler with fetch replaced before the server loads.
+// Every request receives local HTML or robots.txt; no live Airbnb requests run.
+async function listingDetailsWithTours(tours) {
+  const sections = [
+    { sectionId: "LOCATION_DEFAULT", section: { title: "Fixture listing" } },
+    { sectionId: "HIGHLIGHTS_DEFAULT", section: { highlights: [{ title: "Existing highlight" }] } },
+    { sectionId: "AMENITIES_DEFAULT", section: {
+      title: "Existing amenities",
+      seeAllAmenitiesGroups: [{ title: "Bathroom", amenities: [{ title: "Shower" }] }],
+    } },
+  ];
+  const payload = { niobeClientData: [["fixture", { data: {
+    presentation: { stayProductDetailPage: { sections: { sections } } },
+    node: { pdpPresentation: tours },
+  } }]] };
+  const html = `<script id="data-deferred-state-0">${JSON.stringify(payload)}</script>`;
+  const preload = `globalThis.fetch = async (url) => {
+    if (String(url) === "https://www.airbnb.com/robots.txt") {
+      return new Response("");
+    }
+    if (String(url).startsWith("https://www.airbnb.com/rooms/")) {
+      return new Response(${JSON.stringify(html)});
+    }
+    throw new Error("Unexpected offline fetch: " + url);
+  };`;
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["--import", `data:text/javascript,${encodeURIComponent(preload)}`,
+      join(__dirname, "../dist/index.js")],
+    stderr: "pipe",
+  });
+  const client = new Client({ name: "photo-tour-offline-test", version: "1.0.0" });
+  try {
+    await client.connect(transport);
+    const result = await client.callTool({ name: "airbnb_listing_details", arguments: { id: "123" } });
+    assert.equal(result.isError, false, JSON.stringify(result));
+    return JSON.parse(result.content[0].text).details;
+  } finally {
+    await client.close();
+  }
+}
+
+test("listing details preserves overlapping tours and existing non-tour sections", { timeout: 15000 }, async () => {
+  const tour = { name: "Rooms", stops: [{ name: "Bedroom 1", description: {
+    descriptions: [{ text: "King bed" }],
+  } }] };
+  const baseline = await listingDetailsWithTours({});
+  const details = await listingDetailsWithTours({
+    mediaTour: tour, sleepingArrangements: tour, bathroomsTour: tour,
+  });
+  assert.deepEqual(details.slice(0, baseline.length), baseline);
+  assert.deepEqual(baseline, [
+    { id: "LOCATION_DEFAULT", title: "Fixture listing" },
+    { id: "HIGHLIGHTS_DEFAULT", highlights: "Existing highlight" },
+    { id: "AMENITIES_DEFAULT", title: "Existing amenities", seeAllAmenitiesGroups: { Bathroom: "Shower" } },
+  ]);
+  assert.deepEqual(details.slice(baseline.length), [
+    { id: "PHOTO_TOUR", sectionTitle: "Rooms", stops: [{ name: "Bedroom 1", amenities: ["King bed"] }] },
+    { id: "SLEEPING_ARRANGEMENTS_TOUR", sectionTitle: "Rooms", stops: [{ name: "Bedroom 1", amenities: ["King bed"] }] },
+    { id: "BATHROOMS_TOUR", sectionTitle: "Rooms", stops: [{ name: "Bedroom 1", amenities: ["King bed"] }] },
+  ]);
+});
+
+test("listing details skips incomplete tours and keeps a valid sibling", { timeout: 15000 }, async () => {
+  const baseline = await listingDetailsWithTours({});
+  const details = await listingDetailsWithTours({
+    mediaTour: { stops: [null, {}, { items: [null], description: { descriptions: [null, {}] } }] },
+    sleepingArrangements: { name: "No stops" },
+    bathroomsTour: { stops: [null, { name: "Bathroom", items: null }] },
+  });
+  assert.deepEqual(details, [...baseline, {
+    id: "BATHROOMS_TOUR", stops: [{ name: "Bathroom" }],
+  }]);
 });
