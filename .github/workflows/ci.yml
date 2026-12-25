@@ -39,3 +39,11 @@ jobs:
       # `pretest` builds (sync-version + tsc), then the offline suite runs
       # against dist/. No network access; the live suite is `npm run test:live`.
       - run: npm test
+
+      # The suite above imports from the checkout, with dev dependencies
+      # installed. This packs what npm users get, installs only its production
+      # dependencies from the cache `npm ci` filled, and starts that copy. One
+      # Node version is enough; 22 is the oldest supported.
+      - name: Start the packaged server
+        if: matrix.node == 22
+        run: node test/packed-server.mjs
