@@ -376,7 +376,8 @@ function isPathAllowed(path: string): boolean {
   }
 }
 
-async function fetchWithUserAgent(url: string, timeout: number = 30000) {
+// Returns the page HTML. The timeout covers the whole request, including the body.
+async function fetchWithUserAgent(url: string, timeout: number = 30000): Promise<string> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
   
@@ -391,21 +392,19 @@ async function fetchWithUserAgent(url: string, timeout: number = 30000) {
       signal: controller.signal
     });
     
-    clearTimeout(timeoutId);
-    
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
-    
-    return response;
+
+    return await response.text();
   } catch (error) {
-    clearTimeout(timeoutId);
-    
     if (error instanceof Error && error.name === 'AbortError') {
       throw new Error(`Request timeout after ${timeout}ms`);
     }
     
     throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -551,8 +550,7 @@ async function handleAirbnbSearch(params: any) {
   try {
     log('info', 'Performing Airbnb search', { location, checkin, checkout, adults, children });
     
-    const response = await fetchWithUserAgent(searchUrl.toString());
-    const html = await response.text();
+    const html = await fetchWithUserAgent(searchUrl.toString());
     const $ = cheerio.load(html);
     
     let staysSearchResults: any = {};
@@ -733,8 +731,7 @@ async function handleAirbnbListingDetails(params: any) {
   try {
     log('info', 'Fetching listing details', { id, checkin, checkout, adults, children });
     
-    const response = await fetchWithUserAgent(listingUrl.toString());
-    const html = await response.text();
+    const html = await fetchWithUserAgent(listingUrl.toString());
     const $ = cheerio.load(html);
     
     // Always an array. A consumer doing details.find(...) should never meet an object.
