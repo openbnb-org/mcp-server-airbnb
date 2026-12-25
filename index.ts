@@ -921,6 +921,19 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       arguments: request.params.arguments 
     });
     
+    // The SDK does not check arguments against inputSchema, so stop a call that
+    // lacks its required argument here, before any request. The catch block below
+    // returns these errors as tool results, which lets the model correct the call.
+    const { location, id } = request.params.arguments;
+    const isText = (value: unknown) => typeof value === "string" && value.trim() !== "";
+    if (request.params.name === "airbnb_search" && !isText(location)) {
+      throw new Error('airbnb_search requires "location" as non-empty text, such as "Paris, France"');
+    }
+    // A whole number also works as an id, unless it is too large to be exact.
+    if (request.params.name === "airbnb_listing_details" && !isText(id) && !Number.isSafeInteger(id)) {
+      throw new Error('airbnb_listing_details requires "id" as a string, such as "12345678"');
+    }
+
     // Ensure robots.txt is loaded
     if (!robotsTxtContent && !IGNORE_ROBOTS_TXT) {
       await fetchRobotsTxt();
