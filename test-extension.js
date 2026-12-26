@@ -331,6 +331,7 @@ class MCPTester {
   }
 }
 
+// Run tests if this script is executed directly
 // Resolve argv[1] the way Node does, so symlinks and special characters match.
 function isEntryPoint() {
   try {
@@ -340,7 +341,6 @@ function isEntryPoint() {
   }
 }
 
-// Run tests if this script is executed directly
 if (isEntryPoint()) {
   const tester = new MCPTester();
   tester.runTests().catch(error => {
