@@ -6,6 +6,7 @@
  */
 
 import { spawn } from 'child_process';
+import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
@@ -330,8 +331,17 @@ class MCPTester {
   }
 }
 
+// Resolve argv[1] the way Node does, so symlinks and special characters match.
+function isEntryPoint() {
+  try {
+    return createRequire(import.meta.url).resolve(process.argv[1]) === __filename;
+  } catch {
+    return false; // Imported with no script path, or one that doesn't exist.
+  }
+}
+
 // Run tests if this script is executed directly
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntryPoint()) {
   const tester = new MCPTester();
   tester.runTests().catch(error => {
     console.error('💥 Test runner crashed:', error);
