@@ -208,23 +208,47 @@ class MCPTester {
   }
 
   async stopServer() {
-    if (this.server && !this.server.killed) {
-      console.log('\n🛑 Stopping server...');
-      this.server.kill('SIGTERM');
+    const server = this.server;
+    // killed records signal delivery, not process exit.
+    const hasExited = () => server.exitCode !== null || server.signalCode !== null;
+    if (!server || !server.pid || hasExited()) return;
 
-      // Wait for graceful shutdown
-      await new Promise(resolve => {
-        this.server.on('exit', resolve);
-        setTimeout(() => {
-          if (!this.server.killed) {
-            this.server.kill('SIGKILL');
+    console.log('\n🛑 Stopping server...');
+    await new Promise((resolve, reject) => {
+      let timer;
+      const cleanup = () => {
+        clearTimeout(timer);
+        server.off('exit', onExit);
+        server.off('error', onError);
+      };
+      const onExit = () => {
+        cleanup();
+        resolve();
+      };
+      const onError = (error) => {
+        cleanup();
+        reject(error);
+      };
+      const signal = (name) => {
+        try {
+          if (!server.kill(name)) {
+            if (hasExited()) onExit();
+            else onError(new Error(`Failed to send ${name} to server`));
           }
-          resolve();
-        }, 5000);
-      });
+        } catch (error) {
+          onError(error);
+        }
+      };
 
-      console.log('✅ Server stopped');
-    }
+      server.once('exit', onExit);
+      server.once('error', onError);
+      timer = setTimeout(() => {
+        if (hasExited()) onExit();
+        else signal('SIGKILL');
+      }, 5000);
+      signal('SIGTERM');
+    });
+    console.log('✅ Server stopped');
   }
 
   // Helper: extract the searchUrl the server echoes back in its response body.
