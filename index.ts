@@ -415,6 +415,13 @@ async function fetchAirbnbPage(
   const handoffOrigin = detectDomainHandoff(html);
 
   if (handoffOrigin && handoffOrigin !== targetUrl.origin) {
+    // An explicit AIRBNB_BASE_URL is the user's choice of domain, so report the handoff instead of following it.
+    if (normalizedConfiguredBaseUrl) {
+      throw new Error(
+        `Airbnb handed this request off to ${new URL(handoffOrigin).host} instead of serving ${targetUrl.toString()}. AIRBNB_BASE_URL is set to ${normalizedConfiguredBaseUrl}, so the server did not switch domains. Set AIRBNB_BASE_URL=${handoffOrigin}, or unset it to switch automatically.`
+      );
+    }
+
     log('info', 'Airbnb served country-domain handoff stub; switching domain and retrying', {
       from: targetUrl.origin,
       to: handoffOrigin,
