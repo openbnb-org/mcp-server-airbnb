@@ -410,8 +410,7 @@ async function fetchAirbnbPage(
   targetUrl: URL,
   ignoreRobotsText: boolean
 ): Promise<{ html: string; finalUrl: string; baseUrl: string }> {
-  const response = await fetchWithUserAgent(targetUrl.toString());
-  const html = await response.text();
+  const html = await fetchWithUserAgent(targetUrl.toString());
   const handoffOrigin = detectDomainHandoff(html);
 
   if (handoffOrigin && handoffOrigin !== targetUrl.origin) {
@@ -439,8 +438,7 @@ async function fetchAirbnbPage(
     }
 
     const retryUrl = rewriteUrlOrigin(targetUrl.toString(), handoffOrigin);
-    const retryResponse = await fetchWithUserAgent(retryUrl);
-    const retryHtml = await retryResponse.text();
+    const retryHtml = await fetchWithUserAgent(retryUrl);
 
     if (detectDomainHandoff(retryHtml) !== null) {
       throw new Error(
@@ -454,7 +452,8 @@ async function fetchAirbnbPage(
   return { html, finalUrl: targetUrl.toString(), baseUrl: targetUrl.origin };
 }
 
-async function fetchWithUserAgent(url: string, timeout: number = 30000) {
+// Returns the page HTML. The timeout covers the whole request, including the body.
+async function fetchWithUserAgent(url: string, timeout: number = 30000): Promise<string> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
   
@@ -469,21 +468,19 @@ async function fetchWithUserAgent(url: string, timeout: number = 30000) {
       signal: controller.signal
     });
     
-    clearTimeout(timeoutId);
-    
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
-    
-    return response;
+
+    return await response.text();
   } catch (error) {
-    clearTimeout(timeoutId);
-    
     if (error instanceof Error && error.name === 'AbortError') {
       throw new Error(`Request timeout after ${timeout}ms`);
     }
     
     throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
