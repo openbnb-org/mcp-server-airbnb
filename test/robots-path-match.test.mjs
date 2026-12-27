@@ -19,7 +19,7 @@ function checkerFor(rulesByOrigin, activeBaseUrl = DEFAULT_ORIGIN) {
   const robotsTxtByOrigin = new Map(Object.entries(rulesByOrigin).map(
     ([origin, rules]) => [origin, rules.length ? ["User-agent: *", ...rules].join("\n") : ""]
   ));
-  return runInNewContext(`${checkSource}\nisPathAllowed`, { URL, robotsParser, robotsTxtByOrigin, activeBaseUrl, log() {} });
+  return runInNewContext(`${checkSource}\nisPathAllowed`, { URL, robotsParser, robotsTxtByOrigin, robotsTxtBodyTimedOut: new Set(), activeBaseUrl, log() {} });
 }
 
 function checker(...rules) {

@@ -336,7 +336,10 @@ const IGNORE_ROBOTS_TXT = process.env.IGNORE_ROBOTS_TXT === "true" || process.ar
 const DISABLE_GEOCODING = process.env.DISABLE_GEOCODING === "true";
 
 const robotsErrorMessage = "This path is disallowed by Airbnb's robots.txt to this User-agent. You may or may not want to run the server with '--ignore-robots-txt' args"
+const robotsUnreadMessage = "Airbnb's robots.txt did not finish downloading in time, so this request was not made. Try again to reload it."
 const robotsTxtByOrigin = new Map<string, string>();
+// Origins with no loaded rules whose robots.txt answered 2xx but whose body missed the deadline.
+const robotsTxtBodyTimedOut = new Set<string>();
 
 // Enhanced robots.txt fetch with timeout and error handling
 async function fetchRobotsTxt(origin: string = activeBaseUrl) {
@@ -345,21 +348,20 @@ async function fetchRobotsTxt(origin: string = activeBaseUrl) {
     return;
   }
 
+  // Add timeout to prevent hanging. It stays armed until the body is read.
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
+  let response: Response | undefined;
+
   try {
     log('info', 'Fetching robots.txt from Airbnb', { origin });
     
-    // Add timeout to prevent hanging
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
-    
-    const response = await fetch(`${origin}/robots.txt`, {
+    response = await fetch(`${origin}/robots.txt`, {
       headers: {
         "User-Agent": USER_AGENT,
       },
       signal: controller.signal
     });
-    
-    clearTimeout(timeoutId);
     
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -367,20 +369,33 @@ async function fetchRobotsTxt(origin: string = activeBaseUrl) {
     
     const content = await response.text();
     robotsTxtByOrigin.set(origin, content);
+    robotsTxtBodyTimedOut.delete(origin);
     log('info', 'Successfully fetched robots.txt', { origin });
   } catch (error) {
-    log('warn', 'Error fetching robots.txt, assuming all paths allowed', {
+    // Store no rules, so that the next tool call tries again. Rules that another call loaded are kept.
+    let outcome = 'assuming all paths allowed';
+    if (robotsTxtByOrigin.has(origin)) {
+      outcome = 'keeping the rules already loaded';
+    } else if (response?.ok && controller.signal.aborted) {
+      robotsTxtBodyTimedOut.add(origin);
+      outcome = 'blocking page requests until it loads';
+    } else {
+      robotsTxtBodyTimedOut.delete(origin);
+    }
+    log('warn', `Error fetching robots.txt, ${outcome}`, {
       origin,
       error: error instanceof Error ? error.message : String(error)
     });
-    // Store nothing, so that the next tool call tries again.
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
 function isPathAllowed(path: string, origin: string = activeBaseUrl): boolean {
   const robotsTxtContent = robotsTxtByOrigin.get(origin);
   if (!robotsTxtContent) {
-    return true; // If we couldn't fetch robots.txt, assume allowed
+    // If we couldn't fetch robots.txt, assume allowed, unless its body timed out
+    return !robotsTxtBodyTimedOut.has(origin);
   }
 
   try {
@@ -404,6 +419,10 @@ function isPathAllowed(path: string, origin: string = activeBaseUrl): boolean {
     });
     return true; // If parsing fails, be permissive
   }
+}
+
+function robotsRefusal(origin: string): string {
+  return robotsTxtBodyTimedOut.has(origin) ? robotsUnreadMessage : robotsErrorMessage;
 }
 
 async function fetchAirbnbPage(
@@ -433,7 +452,7 @@ async function fetchAirbnbPage(
         await fetchRobotsTxt(handoffOrigin);
       }
       if (!isPathAllowed(targetUrl.pathname + targetUrl.search, handoffOrigin)) {
-        throw new Error(robotsErrorMessage);
+        throw new Error(robotsRefusal(handoffOrigin));
       }
     }
 
@@ -567,7 +586,7 @@ async function handleAirbnbSearch(params: any) {
       content: [{
         type: "text",
         text: JSON.stringify({
-          error: robotsErrorMessage,
+          error: robotsRefusal(searchUrl.origin),
           url: searchUrl.toString(),
           suggestion: "Consider enabling 'ignore_robots_txt' in extension settings if needed for testing"
         }, null, 2)
@@ -757,7 +776,7 @@ async function handleAirbnbListingDetails(params: any) {
       content: [{
         type: "text",
         text: JSON.stringify({
-          error: robotsErrorMessage,
+          error: robotsRefusal(listingUrl.origin),
           url: listingUrl.toString(),
           suggestion: "Consider enabling 'ignore_robots_txt' in extension settings if needed for testing"
         }, null, 2)
