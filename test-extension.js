@@ -6,8 +6,9 @@
  */
 
 import { spawn } from 'child_process';
+import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { dirname, isAbsolute, join } from 'path';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -343,7 +344,21 @@ class MCPTester {
 }
 
 // Run tests if this script is executed directly
-if (import.meta.url === `file://${process.argv[1]}`) {
+function isEntryPoint() {
+  // Node 22.18+ and 24.2+ answer this directly.
+  if (import.meta.main !== undefined) return import.meta.main;
+
+  // Resolve argv[1] the way Node does, so symlinks and special characters match.
+  // Node makes a script's path absolute; a relative one is only an argument to --eval.
+  const script = process.argv[1];
+  try {
+    return isAbsolute(script) && createRequire(import.meta.url).resolve(script) === __filename;
+  } catch {
+    return false; // Imported with no script path, or one that doesn't exist.
+  }
+}
+
+if (isEntryPoint()) {
   const tester = new MCPTester();
   tester.runTests().catch(error => {
     console.error('💥 Test runner crashed:', error);
