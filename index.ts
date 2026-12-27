@@ -373,7 +373,7 @@ async function fetchRobotsTxt(origin: string = activeBaseUrl) {
       origin,
       error: error instanceof Error ? error.message : String(error)
     });
-    robotsTxtByOrigin.set(origin, ""); // Empty robots.txt means everything is allowed
+    // Store nothing, so that the next tool call tries again.
   }
 }
 
