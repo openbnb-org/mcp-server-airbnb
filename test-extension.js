@@ -150,18 +150,28 @@ class MCPTester {
         throw new Error('Invalid response format');
       }
       
-      const content = JSON.parse(result.content[0].text);
-      
-      if (content.error) {
-        console.log('⚠️  Search returned error (expected for robots.txt):', content.error);
-        return true; // This is expected behavior
+      const text = result.content[0].text;
+      let content;
+      try {
+        content = JSON.parse(text);
+      } catch {
+        throw new Error(result.isError ? `Search failed: ${text}` : `Search returned invalid JSON: ${text}`);
       }
-      
-      if (content.searchResults) {
-        console.log(`✅ Search successful, found ${content.searchResults.length} results`);
-        if (content.searchResults.length > 0) {
-          console.log(`   First result: ${content.searchResults[0].id}`);
-        }
+
+      if (result.isError || content?.error) {
+        const reason = [content?.error || text, content?.details, content?.diagnosis]
+          .filter(Boolean)
+          .join(' | ');
+        throw new Error(`Search failed: ${reason}`);
+      }
+
+      if (!Array.isArray(content?.searchResults)) {
+        throw new Error('Invalid searchResults: expected an array');
+      }
+
+      console.log(`✅ Search successful, found ${content.searchResults.length} results`);
+      if (content.searchResults.length > 0) {
+        console.log(`   First result: ${content.searchResults[0].id}`);
       }
       
       return true;
