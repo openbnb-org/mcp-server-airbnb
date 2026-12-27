@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Hosted openbnb.ai
+    url: https://openbnb.ai/
+    about: Questions or problems with the hosted service go to openbnb.ai, not this repository.
+  - name: Report a security vulnerability
+    url: https://github.com/openbnb-org/mcp-server-airbnb/security/advisories/new
+    about: Please report security problems privately here, not as a public issue.

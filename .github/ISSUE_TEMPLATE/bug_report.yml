@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in the local server doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is for the open-source server in this repository. For the hosted service, go to [openbnb.ai](https://openbnb.ai/). For security problems, follow [SECURITY.md](https://github.com/openbnb-org/mcp-server-airbnb/blob/main/SECURITY.md) instead of opening an issue.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you asked for, what you got, and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: tool-input
+    attributes:
+      label: Tool and input
+      description: Which tool was called (`airbnb_search` or `airbnb_listing_details`) and with what, such as the location, dates or listing ID.
+      placeholder: |
+        airbnb_search
+        location: "Lisbon, Portugal", checkin: 2027-03-01, checkout: 2027-03-05, adults: 2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: client
+    attributes:
+      label: How do you run the server?
+      options:
+        - Claude Desktop (.mcpb bundle)
+        - Claude Code (npx)
+        - Cursor (npx)
+        - Another MCP client (npx)
+        - Built from source
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server log
+      description: |
+        Paste the log, starting from the line `Airbnb MCP Server starting`, which shows the version, Node.js version and settings. Remove anything you'd rather keep private.
+        In Claude Desktop the log is a file starting with `mcp` in `~/Library/Logs/Claude` (macOS) or `%APPDATA%\Claude\logs` (Windows). Other clients usually have a log or output panel for MCP servers.
+      render: text
+    validations:
+      required: true

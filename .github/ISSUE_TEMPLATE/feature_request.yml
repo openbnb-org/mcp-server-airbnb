@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest a new tool, filter or improvement for the local server
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Some features, such as a map view of results and Google Maps lookups for what's near a listing, are part of the hosted [openbnb.ai](https://openbnb.ai/) rather than this server.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task or question you'd like your assistant to handle, and what gets in the way today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like the server to do?
+      description: For example, a new tool, a new search filter, or more detail in listing results.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to open a pull request for this myself.

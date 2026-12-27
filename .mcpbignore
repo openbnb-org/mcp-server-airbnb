@@ -17,3 +17,5 @@ excalidraw.log
 test/
 .github/
 server.json
+CONTRIBUTING.md
+SECURITY.md
