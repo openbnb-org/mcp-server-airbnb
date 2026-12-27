@@ -44,6 +44,38 @@ for (const [label, response, expected] of searchCases) {
   });
 }
 
+const parseFailure = {
+  error: "Failed to parse search results from Airbnb.",
+  details: "Unexpected end of JSON input",
+  diagnosis: "Could not parse script content as JSON",
+};
+
+const messageCases = [
+  ["parse failure with details and diagnosis", toolResponse(parseFailure, true),
+    `Search failed: ${parseFailure.error} | ${parseFailure.details} | ${parseFailure.diagnosis}`],
+  ["error without details", toolResponse({ error: "HTTP 403" }, true), "Search failed: HTTP 403"],
+  ["error payload without isError", toolResponse({ error: "HTTP 403" }), "Search failed: HTTP 403"],
+  ["isError without an error field", toolResponse({ searchResults: [] }, true), 'Search failed: {"searchResults":[]}'],
+  ["non-JSON error text", { result: { isError: true, content: [{ type: "text", text: "Tool crashed" }] } },
+    "Search failed: Tool crashed"],
+  ["non-JSON success text", { result: { content: [{ type: "text", text: "not JSON" }] } },
+    "Search returned invalid JSON: not JSON"],
+];
+
+for (const [label, response, expected] of messageCases) {
+  test(`testSearchTool logs the cause: ${label}`, async (t) => {
+    t.mock.method(console, "log", () => {});
+    const errorLog = t.mock.method(console, "error", () => {});
+    const tester = new MCPTester();
+    tester.sendRequest = async () => response;
+
+    assert.equal(await tester.testSearchTool(), false);
+    assert.deepEqual(errorLog.mock.calls.map((call) => call.arguments), [
+      ["❌ airbnb_search test failed:", expected],
+    ]);
+  });
+}
+
 test("listing details still accepts the dummy-ID payload error", async (t) => {
   t.mock.method(console, "log", () => {});
   t.mock.method(console, "error", () => {});

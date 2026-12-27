@@ -150,17 +150,22 @@ class MCPTester {
         throw new Error('Invalid response format');
       }
       
-      if (result.isError) {
-        throw new Error('Search tool returned an error');
+      const text = result.content[0].text;
+      let content;
+      try {
+        content = JSON.parse(text);
+      } catch {
+        throw new Error(result.isError ? `Search failed: ${text}` : `Search returned invalid JSON: ${text}`);
       }
 
-      const content = JSON.parse(result.content[0].text);
-
-      if (content.error) {
-        throw new Error(`Search failed: ${content.error}`);
+      if (result.isError || content?.error) {
+        const reason = [content?.error || text, content?.details, content?.diagnosis]
+          .filter(Boolean)
+          .join(' | ');
+        throw new Error(`Search failed: ${reason}`);
       }
 
-      if (!Array.isArray(content.searchResults)) {
+      if (!Array.isArray(content?.searchResults)) {
         throw new Error('Invalid searchResults: expected an array');
       }
 
