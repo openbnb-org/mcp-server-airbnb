@@ -26,6 +26,24 @@ test("cleanObject removes nulls and __typename in place", () => {
   assert.deepEqual(o, { a: 1, c: { e: 2 } });
 });
 
+test("cleanObject removes null array entries without leaving holes", () => {
+  const items = [null, { title: "a", __typename: "X" }, false, 0, "", [null, "b", null], undefined];
+  const o = { items };
+  cleanObject(o);
+
+  assert.equal(o.items, items);
+  // Strict comparison: a hole left behind would change the length.
+  assert.deepStrictEqual(o.items, [{ title: "a" }, false, 0, "", ["b"]]);
+});
+
+test("a removed array entry leaves no null or stray separator in the output", () => {
+  const o = { items: [{ title: "a" }, null, { title: "b" }, null] };
+  cleanObject(o);
+
+  assert.equal(JSON.stringify(o), '{"items":[{"title":"a"},{"title":"b"}]}');
+  assert.equal(flattenArraysInObject(o).items, "a, b");
+});
+
 test("flattenArraysInObject joins arrays of objects into a string", () => {
   assert.equal(
     flattenArraysInObject({ items: [{ title: "a" }, { title: "b" }] }).items,
