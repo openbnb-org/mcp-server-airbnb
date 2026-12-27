@@ -12,3 +12,8 @@ Dockerfile
 smithery.yaml
 tsconfig.json
 excalidraw.log
+
+# Repo-only files
+test/
+.github/
+server.json

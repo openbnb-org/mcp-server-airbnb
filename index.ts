@@ -9,7 +9,6 @@ import {
   McpError,
   ErrorCode,
 } from "@modelcontextprotocol/sdk/types.js";
-import fetch from "node-fetch";
 import * as cheerio from "cheerio";
 import {
   cleanObject,
@@ -49,6 +48,12 @@ const VERSION = getVersion();
 const AIRBNB_SEARCH_TOOL: Tool = {
   name: "airbnb_search",
   description: "Search for Airbnb listings with various filters and pagination. Provide direct links to the user",
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true
+  },
   inputSchema: {
     type: "object",
     properties: {
@@ -113,6 +118,12 @@ const AIRBNB_SEARCH_TOOL: Tool = {
 const AIRBNB_LISTING_DETAILS_TOOL: Tool = {
   name: "airbnb_listing_details",
   description: "Get detailed information about a specific Airbnb listing. Provide direct links to the user",
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true
+  },
   inputSchema: {
     type: "object",
     properties: {
@@ -374,8 +385,12 @@ function isPathAllowed(path: string, origin: string = activeBaseUrl): boolean {
 
   try {
     const robots = robotsParser(`${origin}/robots.txt`, robotsTxtContent);
-    const allowed = robots.isAllowed(path, USER_AGENT);
-    
+    // robots-parser returns undefined for a bare path, so match the absolute URL.
+    // Input that doesn't resolve to exactly that URL ("//host/...") stays disallowed.
+    const url = `${origin}${path}`;
+    const isSameOriginPath = URL.canParse(path, origin) && new URL(path, origin).href === url;
+    const allowed = isSameOriginPath && robots.isAllowed(url, USER_AGENT);
+
     if (!allowed) {
       log('warn', 'Path disallowed by robots.txt', { origin, path, userAgent: USER_AGENT });
     }
@@ -710,7 +725,7 @@ async function handleAirbnbListingDetails(params: any) {
   } = params;
 
   // Build listing URL
-  const listingUrl = new URL(`${activeBaseUrl}/rooms/${id}`);
+  const listingUrl = new URL(`${activeBaseUrl}/rooms/${encodeURIComponent(id)}`);
   
   // Add query parameters
   if (checkin) listingUrl.searchParams.append("check_in", checkin);

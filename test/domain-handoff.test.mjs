@@ -6,7 +6,7 @@ import {
   isAirbnbOrigin,
   normalizeBaseUrl,
   rewriteUrlOrigin,
-} from "./dist/util.js";
+} from "../dist/util.js";
 
 function makeHandoffStub(origin) {
   return `<!doctype html><html><body onload="document.forms[0].submit()"><form method="POST" action="${origin}/v2/domain_switch/handoff"><input type="hidden" name="redirect_url" value="/"></form></body></html>`;

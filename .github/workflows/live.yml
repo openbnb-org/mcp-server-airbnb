@@ -1,0 +1,85 @@
+name: Live check
+
+# Runs the live suites (`npm run test:live`) against real Airbnb pages once a
+# day. PR checks run offline, so they can't notice when Airbnb changes its
+# pages and parsing breaks; this does. On failure it opens an issue labelled
+# `live-check` (or comments on the open one), and closes it once a run passes.
+#
+# Each run makes about 8 Airbnb page requests and 4 geocoder requests.
+
+on:
+  schedule:
+    - cron: "17 6 * * *" # daily at 06:17 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/live.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-check-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: Live tests against Airbnb
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write # open, comment on and close the live-check issue
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node 22 is the minimum supported version.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      # `pretest:live` builds first. pipefail (from `shell: bash`) keeps the
+      # test's exit code through `tee`.
+      - name: Run the live suites
+        shell: bash
+        run: npm run test:live 2>&1 | tee "$RUNNER_TEMP/live.log"
+
+      - name: Open or update the live-check issue
+        if: failure() && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          gh label create live-check --color B60205 \
+            --description "Nightly live test against Airbnb is failing" 2>/dev/null || true
+          {
+            echo "The nightly live check failed: $RUN_URL"
+            echo
+            echo "This usually means Airbnb changed its pages and the parsing needs updating. Last lines of the log:"
+            echo
+            echo '```'
+            tail -n 40 "$RUNNER_TEMP/live.log" 2>/dev/null || echo "(no log; the run failed before the tests started)"
+            echo '```'
+          } > "$RUNNER_TEMP/issue.md"
+          num=$(gh issue list --label live-check --state open --json number -q '.[0].number')
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh issue create --title "Live check failing" --label live-check --body-file "$RUNNER_TEMP/issue.md"
+          fi
+
+      - name: Close the live-check issue
+        if: success() && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          num=$(gh issue list --label live-check --state open --json number -q '.[0].number')
+          if [ -n "$num" ]; then
+            gh issue close "$num" --comment "The live check is passing again: $RUN_URL"
+          fi
