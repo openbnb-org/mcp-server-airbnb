@@ -288,3 +288,74 @@ test("extractHighlights returns null for empty and absent highlights", () => {
   assert.equal(extractHighlights({}), null);
   assert.equal(extractHighlights(null), null);
 });
+
+// --- listingId matching and fallback behavior ---
+
+test("findPdpPresentation selects the requested listing when a neighbour is prefetched first", () => {
+  const pdp = findPdpPresentation(fx.prefetchedNeighbour, "12345");
+  assert.equal(pdp?.amenities?.title, "Requested Listing Amenities");
+});
+
+test("findPdpPresentation returns null when requested listing id matches nothing and no id-less fallback exists", () => {
+  const pdp = findPdpPresentation(fx.prefetchedNeighbour, "88888");
+  assert.equal(pdp, null);
+});
+
+test("findPdpPresentation falls back to an id-less node when no id-bearing entry matches", () => {
+  const pdp = findPdpPresentation(fx.healthy, "12345");
+  assert.equal(pdp?.amenities?.title, "What this place offers");
+});
+
+test("findPdpPresentation preserves existing behavior when listingId is omitted", () => {
+  const pdp = findPdpPresentation(fx.prefetchedNeighbour);
+  assert.equal(pdp?.amenities?.title, "Neighbour Amenities");
+});
+
+// Synthetic entry ordering covers a possible payload, not an observed live incident.
+function pdpEntry(id, title) {
+  return ["StaysPdpSectionsQuery", { data: { node: {
+    ...(id === undefined ? {} : { id }), pdpPresentation: { amenities: { title } },
+  } } }];
+}
+
+test("findPdpPresentation prefers an exact match over an earlier ID-less fallback and neighbour", () => {
+  const clientData = { niobeClientData: [
+    pdpEntry(undefined, "Fallback"),
+    ...fx.prefetchedNeighbour.niobeClientData,
+  ] };
+  assert.equal(findPdpPresentation(clientData, "12345")?.amenities.title, "Requested Listing Amenities");
+});
+
+test("findPdpPresentation keeps the first ID-less fallback after mismatched IDs", () => {
+  const clientData = { niobeClientData: [
+    ...fx.prefetchedNeighbour.niobeClientData,
+    pdpEntry(undefined, "First fallback"),
+    pdpEntry(undefined, "Second fallback"),
+  ] };
+  assert.equal(findPdpPresentation(clientData, "88888")?.amenities.title, "First fallback");
+});
+
+test("findPdpPresentation skips malformed IDs rather than treating them as ID-less", () => {
+  for (const id of ["%%%", "", 12345, {},
+    btoa("OtherType:12345"), btoa("prefixDemandStayListing:12345"),
+    btoa("DemandStayListing:12345:extra")]) {
+    const entry = pdpEntry(id, "Malformed");
+    assert.equal(findPdpPresentation({ niobeClientData: [entry] }, "12345"), null);
+    assert.equal(findPdpPresentation({ niobeClientData: [entry, pdpEntry(undefined, "Fallback")] }, "12345")?.amenities.title, "Fallback");
+    assert.equal(findPdpPresentation({ niobeClientData: [entry, ...fx.prefetchedNeighbour.niobeClientData] }, "12345")?.amenities.title, "Requested Listing Amenities");
+  }
+});
+
+test("findPdpPresentation accepts absent IDs, null IDs, and legacy encoded numeric IDs", () => {
+  for (const id of [undefined, null, btoa("12345")]) {
+    assert.equal(findPdpPresentation({ niobeClientData: [pdpEntry(id, "Compatible")] }, "12345")?.amenities.title, "Compatible");
+  }
+});
+
+test("findPdpPresentation handles missing entries and preserves selection without a requested ID", () => {
+  assert.equal(findPdpPresentation(null, "12345"), null);
+  assert.equal(findPdpPresentation({ niobeClientData: {} }, "12345"), null);
+  const clientData = { niobeClientData: [null, [], ["Query", {}], pdpEntry("%%%", "First presentation")] };
+  assert.equal(findPdpPresentation(clientData, "12345"), null);
+  assert.equal(findPdpPresentation(clientData)?.amenities.title, "First presentation");
+});
