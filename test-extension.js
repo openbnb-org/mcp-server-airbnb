@@ -238,13 +238,15 @@ class MCPTester {
     }
   }
 
-  // Assert client-side geocoding actually populates ne_lat/ne_lng/sw_lat/sw_lng
+  // With the opt-out, require a valid search without bounding-box parameters.
+  // Otherwise assert geocoding populates ne_lat/ne_lng/sw_lat/sw_lng
   // *and* that the bbox is centered on the correct city. Without client-side
   // geocoding, "Paris, France" lands in Vendée (~46.4, -1.1) and "Copenhagen"
   // lands in Wisconsin (~43.0, -88.0) — so checking the bbox center falls inside
   // the expected lat/lng window is the meaningful assertion.
   async testGeocoding() {
     console.log('\n🌍 Testing geocoding...');
+    const disabled = process.env.DISABLE_GEOCODING === 'true';
     const cases = [
       { location: 'Paris, France',            lat: [48.5, 49.1], lng: [2.0, 2.7],   label: 'Paris (Photon path)' },
       { location: 'Copenhagen, Denmark',      lat: [55.4, 55.9], lng: [12.3, 12.8], label: 'Copenhagen (Nominatim fallback)' },
@@ -271,6 +273,28 @@ class MCPTester {
         if (response.error) {
           console.log(`   ❌ ${c.label}: JSON-RPC error: ${response.error.message || JSON.stringify(response.error)}`);
           allOk = false;
+          continue;
+        }
+        if (disabled) {
+          const result = response.result;
+          if (result?.content?.[0]?.type !== 'text') {
+            throw new Error('Invalid search response format');
+          }
+          const content = JSON.parse(result.content[0].text);
+          if (result.isError || 'error' in content || !Array.isArray(content.searchResults) ||
+              typeof content.searchUrl !== 'string') {
+            throw new Error('Invalid or unsuccessful search response');
+          }
+          const url = new URL(content.searchUrl);
+          const slug = c.location.replace(/,\s*/g, '--').replace(/\s+/g, '-');
+          if (url.origin !== 'https://www.airbnb.com' || url.username || url.password ||
+              url.pathname !== `/s/${encodeURIComponent(slug)}/homes`) {
+            throw new Error('Invalid Airbnb search URL');
+          }
+          if (['ne_lat', 'ne_lng', 'sw_lat', 'sw_lng'].some(key => url.searchParams.has(key))) {
+            throw new Error('Unexpected bounding box with DISABLE_GEOCODING=true');
+          }
+          console.log(`   ✅ ${c.location}: search URL has no bounding box (geocoding disabled)`);
           continue;
         }
         const url = this._extractSearchUrl(response);
