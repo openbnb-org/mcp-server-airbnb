@@ -57,6 +57,18 @@ function call(id) {
   });
 }
 
+// The two headings Airbnb has been seen to give its group of excluded amenities.
+const EXCLUDED_HEADING = /not (included|offered)/i;
+// The server adds this to an unavailable item whose group also holds available ones.
+const UNAVAILABLE = " — unavailable";
+// Items arrive joined with ", " and a "(subtitle)" can hold commas of its own, so only a
+// comma outside parentheses ends an item. A title that contains ", " stays ambiguous.
+const splitItems = (list) => list.split(/, (?![^()]*\))/).filter(Boolean);
+// A "(subtitle)" describes an item and is not part of its name.
+const titleOf = (item) => item.replace(/ \(.*$/, "");
+// What can follow a name in an offered title: "TV with standard cable", "Wifi – 100 Mbps".
+const QUALIFIER = / (?:with|–|-) .*$/;
+
 let failures = 0;
 for (const c of CASES) {
   process.stdout.write(`\n=== ${c.name} (${c.id}) ===\n`);
@@ -77,7 +89,7 @@ for (const c of CASES) {
     continue;
   }
   // One object keyed by amenity category, each value a flattened string. Airbnb's
-  // "Not included" group is just another category.
+  // group of excluded amenities is just another category.
   const groups = am.seeAllAmenitiesGroups;
   const isCategoryMap =
     groups !== null && typeof groups === "object" && !Array.isArray(groups) &&
@@ -89,28 +101,43 @@ for (const c of CASES) {
   }
   console.log(`  categories: ${Object.keys(groups).join(", ")}`);
 
-  const excluded = Object.entries(groups).filter(([k]) => /not included/i.test(k));
-  console.log(`  unavailable: ${excluded.length ? excluded.map(([k, v]) => `${k} -> ${v}`).join(" ; ") : "none"}`);
+  // An item is excluded if its category is, or if it is marked unavailable itself.
+  const offered = [];
+  const excluded = [];
+  const unavailable = [];
+  for (const [heading, list] of Object.entries(groups)) {
+    const lacking = [];
+    for (const item of splitItems(list)) {
+      const marked = item.endsWith(UNAVAILABLE);
+      const name = marked ? item.slice(0, -UNAVAILABLE.length) : item;
+      if (marked || EXCLUDED_HEADING.test(heading)) lacking.push(name);
+      else offered.push(name);
+    }
+    if (lacking.length) unavailable.push(`${heading} -> ${lacking.join(", ")}`);
+    excluded.push(...lacking);
+  }
+  console.log(`  unavailable: ${unavailable.length ? unavailable.join(" ; ") : "none"}`);
 
   const heat = Object.entries(groups).find(([k]) => /heating and cooling/i.test(k));
-  const ac = heat && /air conditioning|\bac\b|heat pump|mini.?split|ductless/i.exec(heat[1]);
+  const heatOffered = heat ? splitItems(heat[1]).filter((i) => !i.endsWith(UNAVAILABLE)).join(", ") : "";
+  const ac = /air conditioning|\bac\b|heat pump|mini.?split|ductless/i.exec(heatOffered);
   console.log("  A/C:", ac ? `available ("${ac[0]}")` : "not listed as available");
 
-  // An amenity the listing lacks must never read as one it offers: anything under an
-  // excluded category must not also appear under a normal one.
-  const offered = Object.entries(groups)
-    .filter(([k]) => !/not included/i.test(k))
-    .map(([, v]) => v)
-    .join(" | ");
-  for (const [, items] of excluded) {
-    for (const item of items.split(", ")) {
-      if (item && offered.includes(item)) {
-        console.log(`  FAIL: ${JSON.stringify(item)} is excluded but also listed as offered`);
-        failures++;
-      }
+  // Match whole names, not substrings: "Hot water" is not "Hot water kettle". An offered
+  // item may add a qualifier to the name. An excluded item's qualifier stays part of it.
+  const isOffered = (name) => offered.some((o) => {
+    const title = titleOf(o);
+    return title === titleOf(name) || title.replace(QUALIFIER, "") === titleOf(name);
+  });
+
+  // An amenity the listing lacks must never read as one it offers.
+  for (const name of excluded) {
+    if (isOffered(name)) {
+      console.log(`  FAIL: ${JSON.stringify(name)} is excluded but also listed as offered`);
+      failures++;
     }
   }
-  if (c.expect && !offered.includes(c.expect)) {
+  if (c.expect && !isOffered(c.expect)) {
     console.log(`  FAIL: expected to find ${JSON.stringify(c.expect)}`);
     failures++;
   }
