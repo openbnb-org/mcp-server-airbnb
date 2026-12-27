@@ -2,38 +2,46 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import robotsParser from "robots-parser";
 
 // dist/index.js starts the server when imported, so run just the robots.txt code.
 const built = readFileSync(new URL("../dist/index.js", import.meta.url), "utf8");
 const source = built.slice(
-  built.indexOf("let robotsTxtContent"),
-  built.indexOf("async function fetchWithUserAgent("),
+  built.indexOf("const robotsTxtByOrigin"),
+  built.indexOf("async function fetchAirbnbPage("),
 );
-assert.ok(source.startsWith("let robotsTxtContent"), "robots.txt code not found in dist/index.js");
+assert.ok(source.startsWith("const robotsTxtByOrigin"), "robots.txt code not found in dist/index.js");
 
 const RULES = "User-agent: *\nDisallow: /private\n";
 
-// Real fetch against a loopback server; the deadline timer is recorded and fired by hand.
-async function setup(t, handler, { ignore = false } = {}) {
+async function listen(t, handler) {
   const server = createServer(handler);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.closeAllConnections();
     server.close();
   });
+  return `http://127.0.0.1:${server.address().port}`;
+}
 
+// Real fetch against a loopback server; the deadline timer is recorded and fired by hand.
+async function setup(t, handler, { ignore = false } = {}) {
+  const origin = await listen(t, handler);
   const timers = [];
   const logs = [];
   const headers = Promise.withResolvers();
   let requests = 0;
   const robots = vm.runInNewContext(
-    `${source}\n({ fetch: fetchRobotsTxt, allowed: isPathAllowed, content: () => robotsTxtContent })`,
+    `${source}\n({ fetch: fetchRobotsTxt, allowed: isPathAllowed, content: (origin = activeBaseUrl) => robotsTxtByOrigin.get(origin) })`,
     {
+      URL,
       robotsParser,
       IGNORE_ROBOTS_TXT: ignore,
-      BASE_URL: `http://127.0.0.1:${server.address().port}`,
+      activeBaseUrl: origin,
       USER_AGENT: "robots-body-timeout-test",
       Error,
       AbortController,
@@ -90,7 +98,7 @@ test("a body that stalls after the headers is aborted by the 10s deadline", asyn
   if (!timers[0].cleared) timers[0].callback(); // a cleared timer never fires
   await settles(done);
 
-  assert.equal(robots.content(), "", "a partial robots.txt must not be kept");
+  assert.equal(robots.content(), undefined, "a partial robots.txt must not be kept");
   assert.equal(robots.allowed("/public"), false, "unread rules must not authorize a request");
   assert.equal(logs.at(-1).level, "warn");
   assert.match(logs.at(-1).error, /abort/i);
@@ -112,10 +120,10 @@ const unavailable = (req, res) => {
   res.end();
 };
 
-function assertRulesApply(robots) {
-  assert.equal(robots.content(), RULES);
-  // Falsy, not false: robots-parser answers undefined for the relative paths the server passes.
-  assert.ok(!robots.allowed("/private"));
+function assertRulesApply(robots, origin) {
+  assert.equal(robots.content(origin), RULES);
+  assert.equal(robots.allowed("/private", origin), false);
+  assert.equal(robots.allowed("/public", origin), true);
 }
 
 for (const [name, later] of [
@@ -145,6 +153,43 @@ for (const [name, later] of [
   });
 }
 
+test("a stalled body keeps an empty robots.txt that a concurrent call loaded", async (t) => {
+  const ctx = await setup(t, inOrder(stalledBody, (req, res) => res.end()));
+  const { robots, timers } = ctx;
+
+  const first = robots.fetch();
+  await ctx.headers;
+  await new Promise(setImmediate);
+  await robots.fetch();
+  timers[0].callback();
+  await settles(first);
+
+  assert.equal(robots.content(), "");
+  assert.equal(robots.allowed("/private"), true);
+});
+
+test("a stalled body on one origin does not affect another", async (t) => {
+  const ctx = await setup(t, stalledBody);
+  const { robots, timers } = ctx;
+  const loaded = await listen(t, complete);
+  const failing = await listen(t, unavailable);
+
+  const first = robots.fetch();
+  await ctx.headers;
+  await new Promise(setImmediate);
+  timers[0].callback();
+  await settles(first);
+  assert.equal(robots.allowed("/public", loaded), true, "an origin not fetched yet is not blocked");
+
+  await robots.fetch(loaded);
+  await robots.fetch(failing);
+
+  assertRulesApply(robots, loaded);
+  assert.equal(robots.allowed("/private", failing), true);
+  assert.equal(robots.content(), undefined);
+  assert.equal(robots.allowed("/public"), false, "other origins must not unblock this one");
+});
+
 test("a retry after a stalled body loads the rules", async (t) => {
   const ctx = await setup(t, inOrder(stalledBody, complete));
   const { robots, timers } = ctx;
@@ -154,7 +199,7 @@ test("a retry after a stalled body loads the rules", async (t) => {
   await new Promise(setImmediate);
   timers[0].callback();
   await settles(first);
-  assert.equal(robots.content(), "", "the next tool call retries while content is empty");
+  assert.equal(robots.content(), undefined, "the next tool call retries while no rules are stored");
   assert.equal(robots.allowed("/public"), false);
 
   await robots.fetch();
@@ -205,7 +250,7 @@ test("an HTTP error still allows all paths and clears the deadline", async (t) =
 
   await robots.fetch();
 
-  assert.equal(robots.content(), "");
+  assert.equal(robots.content(), undefined);
   assert.equal(robots.allowed("/private"), true);
   assert.equal(logs.at(-1).error, "HTTP 503: Service Unavailable");
   assertOneClearedDeadline(timers);
@@ -216,7 +261,7 @@ test("a connection that fails before the headers clears the deadline", async (t)
 
   await robots.fetch();
 
-  assert.equal(robots.content(), "");
+  assert.equal(robots.content(), undefined);
   assert.equal(robots.allowed("/private"), true);
   assert.equal(logs.at(-1).level, "warn");
   assertOneClearedDeadline(timers);
@@ -230,7 +275,7 @@ test("a connection that drops during the body clears the deadline", async (t) =>
 
   await robots.fetch();
 
-  assert.equal(robots.content(), "");
+  assert.equal(robots.content(), undefined);
   assert.equal(robots.allowed("/private"), true);
   assert.equal(logs.at(-1).level, "warn");
   assertOneClearedDeadline(timers);
@@ -245,5 +290,75 @@ test("--ignore-robots-txt makes no request and starts no timer", async (t) => {
 
   assert.equal(requests(), 0);
   assert.equal(timers.length, 0);
-  assert.equal(robots.content(), "");
+  assert.equal(robots.content(), undefined);
+});
+
+// Runs in the server process before dist/index.js. Requests go to the loopback
+// server with the host as the first path segment; only the 10s timer is shortened.
+const preload = (origin) => `
+  const { fetch, setTimeout } = globalThis;
+  globalThis.fetch = (url, init) => {
+    const { host, pathname } = new URL(url);
+    return fetch(${JSON.stringify(origin)} + "/" + host + pathname, init);
+  };
+  globalThis.setTimeout = (callback, ms, ...args) =>
+    setTimeout(callback, ms === 10000 ? 300 : ms, ...args);
+`;
+
+test("the server starts, and a country domain is not queried, while robots.txt stalls", async (t) => {
+  const listing = JSON.stringify({
+    niobeClientData: [["", { data: { presentation: {
+      stayProductDetailPage: { sections: { sections: [] } },
+    } } }]],
+  });
+  const answers = {
+    "/www.airbnb.com/robots.txt": inOrder(stalledBody, complete),
+    "/www.airbnb.com/rooms/1": (req, res) =>
+      res.end('<form method="POST" action="https://www.airbnb.co.in/v2/domain_switch/handoff"></form>'),
+    "/www.airbnb.co.in/robots.txt": inOrder(stalledBody, complete),
+    "/www.airbnb.co.in/rooms/1": (req, res) =>
+      res.end(`<script id="data-deferred-state-0">${listing}</script>`),
+  };
+  let requests = [];
+  const origin = await listen(t, (req, res) => {
+    requests.push(req.url);
+    answers[req.url](req, res);
+  });
+
+  const { AIRBNB_BASE_URL, IGNORE_ROBOTS_TXT, ...env } = process.env;
+  const client = new Client({ name: "robots-body-timeout-test", version: "0.0.0" });
+  t.after(() => client.close());
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [
+        "--import", `data:text/javascript,${encodeURIComponent(preload(origin))}`,
+        fileURLToPath(new URL("../dist/index.js", import.meta.url)),
+      ],
+      env,
+      stderr: "ignore",
+    }),
+    { timeout: 5000 },
+  );
+  assert.deepEqual(requests, ["/www.airbnb.com/robots.txt"]);
+
+  const call = async () => {
+    requests = [];
+    const params = { name: "airbnb_listing_details", arguments: { id: "1" } };
+    const { isError, content } = await client.callTool(params, undefined, { timeout: 5000 });
+    return { isError, ...JSON.parse(content[0].text) };
+  };
+
+  const refused = await call();
+  assert.equal(refused.isError, true);
+  assert.match(refused.error, /robots\.txt did not finish downloading/);
+  assert.deepEqual(requests, [
+    "/www.airbnb.com/robots.txt",
+    "/www.airbnb.com/rooms/1",
+    "/www.airbnb.co.in/robots.txt",
+  ]);
+
+  const retried = await call();
+  assert.equal(retried.isError, false);
+  assert.deepEqual(requests, ["/www.airbnb.co.in/robots.txt", "/www.airbnb.co.in/rooms/1"]);
 });
