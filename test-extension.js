@@ -30,6 +30,8 @@ class MCPTester {
       env: { ...process.env, IGNORE_ROBOTS_TXT: 'true' }
     });
 
+    this.server.stdout.setEncoding('utf8');
+
     this.server.stderr.on('data', (data) => {
       console.log('📋 Server log:', data.toString().trim());
     });
