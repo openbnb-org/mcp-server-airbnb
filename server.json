@@ -31,6 +31,12 @@
           "format": "boolean",
           "default": "false",
           "isRequired": false
+        },
+        {
+          "name": "AIRBNB_BASE_URL",
+          "description": "Airbnb domain to stay on, e.g. https://www.airbnb.co.uk. Leave unset to start on https://www.airbnb.com and switch automatically if Airbnb redirects to a country domain.",
+          "format": "string",
+          "isRequired": false
         }
       ]
     }
