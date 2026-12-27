@@ -7,15 +7,23 @@ import robotsParser from "robots-parser";
 
 // Load the actual check without starting the stdio server or fetching robots.txt.
 const source = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
-const constants = source.match(/^const (USER_AGENT|BASE_URL) = .*$/gm);
+const constants = source.match(/^const USER_AGENT = .*$/gm);
 const start = source.indexOf("function isPathAllowed");
-const end = source.indexOf("async function fetchWithUserAgent", start);
-assert.ok(constants?.length === 2 && start >= 0 && end > start);
+const end = source.indexOf("async function fetchAirbnbPage", start);
+assert.ok(constants?.length === 1 && start >= 0 && end > start);
 const checkSource = stripTypeScriptTypes([...constants, source.slice(start, end)].join("\n"));
 
+const DEFAULT_ORIGIN = "https://www.airbnb.com";
+
+function checkerFor(rulesByOrigin, activeBaseUrl = DEFAULT_ORIGIN) {
+  const robotsTxtByOrigin = new Map(Object.entries(rulesByOrigin).map(
+    ([origin, rules]) => [origin, rules.length ? ["User-agent: *", ...rules].join("\n") : ""]
+  ));
+  return runInNewContext(`${checkSource}\nisPathAllowed`, { URL, robotsParser, robotsTxtByOrigin, activeBaseUrl, log() {} });
+}
+
 function checker(...rules) {
-  const robotsTxtContent = rules.length ? ["User-agent: *", ...rules].join("\n") : "";
-  return runInNewContext(`${checkSource}\nisPathAllowed`, { URL, robotsParser, robotsTxtContent, log() {} });
+  return checkerFor({ [DEFAULT_ORIGIN]: rules });
 }
 
 // Build paths the way the search and listing handlers do.
@@ -80,4 +88,18 @@ test("input that is not an exact same-origin path is not allowed", () => {
 
 test("everything is allowed when robots.txt could not be fetched", () => {
   assert.equal(checker()(search), true);
+});
+
+test("each origin is checked against its own robots.txt", () => {
+  const india = "https://www.airbnb.co.in";
+  const rules = { [DEFAULT_ORIGIN]: ["Disallow: /s/"], [india]: ["Disallow: /rooms/"] };
+  const isPathAllowed = checkerFor(rules);
+  assert.equal(isPathAllowed(search), false);
+  assert.equal(isPathAllowed(listing), true);
+  assert.equal(isPathAllowed(search, india), true);
+  assert.equal(isPathAllowed(listing, india), false);
+
+  // Without an explicit origin, the active domain's rules apply.
+  assert.equal(checkerFor(rules, india)(search), true);
+  assert.equal(checkerFor(rules, india)(listing), false);
 });
