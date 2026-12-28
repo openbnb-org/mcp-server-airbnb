@@ -19,6 +19,9 @@ import {
   extractAmenities,
   extractHighlights,
   keyAmenityGroups,
+  findNodeLocation,
+  extractLocationCoordinate,
+  recoverLocationSection,
   detectDomainHandoff,
   normalizeBaseUrl,
   DEFAULT_BASE_URL,
@@ -871,6 +874,15 @@ async function handleAirbnbListingDetails(params: any) {
             extracted.push({ id: sectionId, ...flattenArraysInObject(keyAmenityGroups(replacement.value)) });
           }
         }
+      }
+
+      // Recover missing location coordinates only from the requested listing.
+      const locationCoordinate = extractLocationCoordinate(findNodeLocation(clientData, String(id)));
+      if (locationCoordinate) {
+        const before = extracted.find((s: any) => s.id === "LOCATION_DEFAULT");
+        const alreadyHadCoords = before && Number.isFinite(before.lat) && Number.isFinite(before.lng);
+        extracted = recoverLocationSection(extracted, locationCoordinate);
+        if (!alreadyHadCoords) recovered.push("LOCATION_DEFAULT");
       }
 
       details = extracted;
