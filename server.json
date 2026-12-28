@@ -7,13 +7,13 @@
     "url": "https://github.com/openbnb-org/mcp-server-airbnb",
     "source": "github"
   },
-  "version": "0.4.0",
+  "version": "0.5.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@openbnb/mcp-server-airbnb",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "transport": {
         "type": "stdio"
       },
@@ -30,6 +30,12 @@
           "description": "Set to true to skip Photon/Nominatim geocoding. Non-US location searches may return wrong results.",
           "format": "boolean",
           "default": "false",
+          "isRequired": false
+        },
+        {
+          "name": "AIRBNB_BASE_URL",
+          "description": "Airbnb domain to stay on, e.g. https://www.airbnb.co.uk. Leave unset to start on https://www.airbnb.com and switch automatically if Airbnb redirects to a country domain.",
+          "format": "string",
           "isRequired": false
         }
       ]
