@@ -1,13 +1,15 @@
 /**
- * Decode a `demandStayListing.id` — base64 of `"DemandStayListing:<numeric id>"`.
+ * Decode a `demandStayListing.id` — base64 of `"DemandStayListing:<numeric id>"`
+ * or `"StayListing:<numeric id>"`.
  *
  * The decode cannot be trusted on its own. `Buffer.from(x, "base64")` accepts input
  * permissively, so successful decoding does not guarantee a valid listing ID.
  * A try/catch alone cannot validate the decoded entity or its ID.
  *
- * The guard is therefore on the decoded VALUE, not on the encoding: it must be exactly the
- * entity we expect. Returns undefined otherwise, so the caller omits the id rather than
- * publishing a fabricated one — and, per partial-output, keeps every other field.
+ * The guard is therefore on the decoded value, not on the encoding: it must be exactly
+ * one of the two supported entities with a numeric ID. Returns undefined otherwise,
+ * so the caller omits the id rather than publishing a fabricated one and keeps
+ * every other field.
  */
 export function decodeListingId(encoded: unknown): string | undefined {
   if (typeof encoded !== "string" || encoded.length === 0) return undefined;
@@ -17,8 +19,8 @@ export function decodeListingId(encoded: unknown): string | undefined {
   } catch {
     return undefined;
   }
-  const match = /^DemandStayListing:(\d+)$/.exec(decoded);
-  return match ? match[1] : undefined;
+  const match = /^(?:DemandStayListing|StayListing):(\d+)$/.exec(decoded);
+  return match?.[1];
 }
 
 /**
@@ -277,4 +279,61 @@ export function extractHighlights(pdp: any): any | null {
     .filter(Boolean);
 
   return mapped.length ? { highlights: mapped } : null;
+}
+
+export const DEFAULT_BASE_URL = "https://www.airbnb.com";
+
+export function isAirbnbOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return false;
+    }
+    return (
+      /^(?:[a-z0-9-]+\.)*airbnb\.[a-z]{2,}(?:\.[a-z]{2,})?$/i.test(url.hostname) ||
+      url.hostname === "localhost" ||
+      url.hostname === "127.0.0.1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeBaseUrl(value: string | undefined | null): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return null;
+    }
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function detectDomainHandoff(html: string): string | null {
+  if (typeof html !== "string" || html.length > 8192) {
+    return null;
+  }
+  const match = html.match(/<form[^>]+action="(https?:\/\/[^"]*\/v2\/domain_switch\/handoff)"/i);
+  if (!match) {
+    return null;
+  }
+  try {
+    const origin = new URL(match[1]).origin;
+    return isAirbnbOrigin(origin) ? origin : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rewriteUrlOrigin(urlStr: string, newOrigin: string): string {
+  const u = new URL(urlStr);
+  const base = new URL(newOrigin);
+  u.protocol = base.protocol;
+  u.host = base.host;
+  return u.toString();
 }

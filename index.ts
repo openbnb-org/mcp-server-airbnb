@@ -10,7 +10,22 @@ import {
   ErrorCode,
 } from "@modelcontextprotocol/sdk/types.js";
 import * as cheerio from "cheerio";
-import { cleanObject, flattenArraysInObject, pickBySchema, diagnoseJsonPath, findPdpPresentation, extractAmenities, extractHighlights, keyAmenityGroups, compactSearchResult, decodeListingId } from "./util.js";
+import {
+  cleanObject,
+  flattenArraysInObject,
+  pickBySchema,
+  diagnoseJsonPath,
+  findPdpPresentation,
+  extractAmenities,
+  extractHighlights,
+  keyAmenityGroups,
+  detectDomainHandoff,
+  normalizeBaseUrl,
+  DEFAULT_BASE_URL,
+  rewriteUrlOrigin,
+  compactSearchResult,
+  decodeListingId,
+} from "./util.js";
 import robotsParser from "robots-parser";
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -162,7 +177,16 @@ const AIRBNB_TOOLS = [
 
 // Utility functions
 const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-const BASE_URL = "https://www.airbnb.com";
+
+const rawConfiguredBaseUrl = process.env.AIRBNB_BASE_URL;
+const normalizedConfiguredBaseUrl = normalizeBaseUrl(rawConfiguredBaseUrl);
+if (rawConfiguredBaseUrl && rawConfiguredBaseUrl.trim() !== "" && !normalizedConfiguredBaseUrl) {
+  log('error', 'Ignoring invalid AIRBNB_BASE_URL, falling back to the default domain', {
+    value: rawConfiguredBaseUrl,
+  });
+}
+const CONFIGURED_BASE_URL = normalizedConfiguredBaseUrl ?? DEFAULT_BASE_URL;
+let activeBaseUrl = CONFIGURED_BASE_URL;
 
 // Geocode location using Photon (fast, no rate limits) with Nominatim fallback.
 // This bypasses Airbnb's broken server-side geocoding for non-US locations.
@@ -318,23 +342,23 @@ const IGNORE_ROBOTS_TXT = process.env.IGNORE_ROBOTS_TXT === "true" || process.ar
 const DISABLE_GEOCODING = process.env.DISABLE_GEOCODING === "true";
 
 const robotsErrorMessage = "This path is disallowed by Airbnb's robots.txt to this User-agent. You may or may not want to run the server with '--ignore-robots-txt' args"
-let robotsTxtContent = "";
+const robotsTxtByOrigin = new Map<string, string>();
 
 // Enhanced robots.txt fetch with timeout and error handling
-async function fetchRobotsTxt() {
+async function fetchRobotsTxt(origin: string = activeBaseUrl) {
   if (IGNORE_ROBOTS_TXT) {
     log('info', 'Skipping robots.txt fetch (ignored by configuration)');
     return;
   }
 
   try {
-    log('info', 'Fetching robots.txt from Airbnb');
+    log('info', 'Fetching robots.txt from Airbnb', { origin });
     
     // Add timeout to prevent hanging
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
     
-    const response = await fetch(`${BASE_URL}/robots.txt`, {
+    const response = await fetch(`${origin}/robots.txt`, {
       headers: {
         "User-Agent": USER_AGENT,
       },
@@ -347,32 +371,40 @@ async function fetchRobotsTxt() {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
     
-    robotsTxtContent = await response.text();
-    log('info', 'Successfully fetched robots.txt');
+    const content = await response.text();
+    robotsTxtByOrigin.set(origin, content);
+    log('info', 'Successfully fetched robots.txt', { origin });
   } catch (error) {
     log('warn', 'Error fetching robots.txt, assuming all paths allowed', {
+      origin,
       error: error instanceof Error ? error.message : String(error)
     });
-    robotsTxtContent = ""; // Empty robots.txt means everything is allowed
+    // Store nothing, so that the next tool call tries again.
   }
 }
 
-function isPathAllowed(path: string): boolean {  
+function isPathAllowed(path: string, origin: string = activeBaseUrl): boolean {
+  const robotsTxtContent = robotsTxtByOrigin.get(origin);
   if (!robotsTxtContent) {
     return true; // If we couldn't fetch robots.txt, assume allowed
   }
 
   try {
-    const robots = robotsParser(`${BASE_URL}/robots.txt`, robotsTxtContent);
-    const allowed = robots.isAllowed(path, USER_AGENT);
-    
+    const robots = robotsParser(`${origin}/robots.txt`, robotsTxtContent);
+    // robots-parser returns undefined for a bare path, so match the absolute URL.
+    // Input that doesn't resolve to exactly that URL ("//host/...") stays disallowed.
+    const url = `${origin}${path}`;
+    const isSameOriginPath = URL.canParse(path, origin) && new URL(path, origin).href === url;
+    const allowed = isSameOriginPath && robots.isAllowed(url, USER_AGENT);
+
     if (!allowed) {
-      log('warn', 'Path disallowed by robots.txt', { path, userAgent: USER_AGENT });
+      log('warn', 'Path disallowed by robots.txt', { origin, path, userAgent: USER_AGENT });
     }
     
     return allowed;
   } catch (error) {
     log('warn', 'Error parsing robots.txt, allowing path', {
+      origin,
       path,
       error: error instanceof Error ? error.message : String(error)
     });
@@ -380,7 +412,54 @@ function isPathAllowed(path: string): boolean {
   }
 }
 
-async function fetchWithUserAgent(url: string, timeout: number = 30000) {
+async function fetchAirbnbPage(
+  targetUrl: URL,
+  ignoreRobotsText: boolean
+): Promise<{ html: string; finalUrl: string; baseUrl: string }> {
+  const html = await fetchWithUserAgent(targetUrl.toString());
+  const handoffOrigin = detectDomainHandoff(html);
+
+  if (handoffOrigin && handoffOrigin !== targetUrl.origin) {
+    // An explicit AIRBNB_BASE_URL is the user's choice of domain, so report the handoff instead of following it.
+    if (normalizedConfiguredBaseUrl) {
+      throw new Error(
+        `Airbnb handed this request off to ${new URL(handoffOrigin).host} instead of serving ${targetUrl.toString()}. AIRBNB_BASE_URL is set to ${normalizedConfiguredBaseUrl}, so the server did not switch domains. Set AIRBNB_BASE_URL=${handoffOrigin}, or unset it to switch automatically.`
+      );
+    }
+
+    log('info', 'Airbnb served country-domain handoff stub; switching domain and retrying', {
+      from: targetUrl.origin,
+      to: handoffOrigin,
+      url: targetUrl.toString(),
+    });
+    activeBaseUrl = handoffOrigin;
+
+    if (!ignoreRobotsText && !IGNORE_ROBOTS_TXT) {
+      if (!robotsTxtByOrigin.has(handoffOrigin)) {
+        await fetchRobotsTxt(handoffOrigin);
+      }
+      if (!isPathAllowed(targetUrl.pathname + targetUrl.search, handoffOrigin)) {
+        throw new Error(robotsErrorMessage);
+      }
+    }
+
+    const retryUrl = rewriteUrlOrigin(targetUrl.toString(), handoffOrigin);
+    const retryHtml = await fetchWithUserAgent(retryUrl);
+
+    if (detectDomainHandoff(retryHtml) !== null) {
+      throw new Error(
+        `Airbnb handed this request off to ${new URL(handoffOrigin).host} instead of serving ${targetUrl.toString()}, and retrying on ${handoffOrigin} did not return a content page. Set AIRBNB_BASE_URL=${handoffOrigin} to query that domain directly.`
+      );
+    }
+
+    return { html: retryHtml, finalUrl: retryUrl, baseUrl: handoffOrigin };
+  }
+
+  return { html, finalUrl: targetUrl.toString(), baseUrl: targetUrl.origin };
+}
+
+// Returns the page HTML. The timeout covers the whole request, including the body.
+async function fetchWithUserAgent(url: string, timeout: number = 30000): Promise<string> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
   
@@ -395,21 +474,19 @@ async function fetchWithUserAgent(url: string, timeout: number = 30000) {
       signal: controller.signal
     });
     
-    clearTimeout(timeoutId);
-    
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
-    
-    return response;
+
+    return await response.text();
   } catch (error) {
-    clearTimeout(timeoutId);
-    
     if (error instanceof Error && error.name === 'AbortError') {
       throw new Error(`Request timeout after ${timeout}ms`);
     }
     
     throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -439,7 +516,7 @@ async function handleAirbnbSearch(params: any) {
   const slug = location
     .replace(/,\s*/g, "--")   // "Paris, France" → "Paris--France"
     .replace(/\s+/g, "-");    // remaining spaces → single dash
-  const searchUrl = new URL(`${BASE_URL}/s/${encodeURIComponent(slug)}/homes`);
+  const searchUrl = new URL(`${activeBaseUrl}/s/${encodeURIComponent(slug)}/homes`);
   
   // Add placeId
   if (placeId) searchUrl.searchParams.append("place_id", placeId);
@@ -491,7 +568,7 @@ async function handleAirbnbSearch(params: any) {
 
   // Check if path is allowed by robots.txt
   const path = searchUrl.pathname + searchUrl.search;
-  if (!ignoreRobotsText && !isPathAllowed(path)) {
+  if (!ignoreRobotsText && !isPathAllowed(path, searchUrl.origin)) {
     log('warn', 'Search blocked by robots.txt', { path, url: searchUrl.toString() });
     return {
       content: [{
@@ -556,8 +633,7 @@ async function handleAirbnbSearch(params: any) {
   try {
     log('info', 'Performing Airbnb search', { location, checkin, checkout, adults, children });
     
-    const response = await fetchWithUserAgent(searchUrl.toString());
-    const html = await response.text();
+    const { html, finalUrl, baseUrl } = await fetchAirbnbPage(searchUrl, ignoreRobotsText);
     const $ = cheerio.load(html);
     
     let staysSearchResults: any = {};
@@ -582,14 +658,14 @@ async function handleAirbnbSearch(params: any) {
         searchResults: results.searchResults
           .map((result: any) => flattenArraysInObject(pickBySchema(result, allowSearchResultSchema)))
           .map((result: any) => {
-            if (compact) return compactSearchResult(result, BASE_URL);
+            if (compact) return compactSearchResult(result, baseUrl);
             // atob throws on malformed base64, which would abort the whole map and
             // lose every result over one bad listing. Validate instead and let a
             // single unusable id cost only its own id field.
             const id = decodeListingId(result.demandStayListing?.id);
             // Omit rather than emit ".../rooms/undefined", which reads as a real link.
             return id
-              ? { id, url: `${BASE_URL}/rooms/${id}`, ...result }
+              ? { id, url: `${baseUrl}/rooms/${id}`, ...result }
               : { ...result };
           }),
         paginationInfo: results.paginationInfo
@@ -607,7 +683,7 @@ async function handleAirbnbSearch(params: any) {
       log('error', 'Failed to parse search results', {
         error: parseError instanceof Error ? parseError.message : String(parseError),
         diagnosis,
-        url: searchUrl.toString()
+        url: finalUrl
       });
       
       return {
@@ -617,14 +693,14 @@ async function handleAirbnbSearch(params: any) {
             error: "Failed to parse search results from Airbnb. The page structure may have changed.",
             details: parseError instanceof Error ? parseError.message : String(parseError),
             diagnosis,
-            searchUrl: searchUrl.toString()
+            searchUrl: finalUrl
           }, null, 2)
         }],
         isError: true
       };
     }
 
-    const payload = { searchUrl: searchUrl.toString(), ...staysSearchResults };
+    const payload = { searchUrl: finalUrl, ...staysSearchResults };
     return {
       content: [{
         type: "text",
@@ -666,7 +742,7 @@ async function handleAirbnbListingDetails(params: any) {
   } = params;
 
   // Build listing URL
-  const listingUrl = new URL(`${BASE_URL}/rooms/${encodeURIComponent(id)}`);
+  const listingUrl = new URL(`${activeBaseUrl}/rooms/${encodeURIComponent(id)}`);
   
   // Add query parameters
   if (checkin) listingUrl.searchParams.append("check_in", checkin);
@@ -688,7 +764,7 @@ async function handleAirbnbListingDetails(params: any) {
 
   // Check if path is allowed by robots.txt
   const path = listingUrl.pathname + listingUrl.search;
-  if (!ignoreRobotsText && !isPathAllowed(path)) {
+  if (!ignoreRobotsText && !isPathAllowed(path, listingUrl.origin)) {
     log('warn', 'Listing details blocked by robots.txt', { path, url: listingUrl.toString() });
     return {
       content: [{
@@ -744,8 +820,7 @@ async function handleAirbnbListingDetails(params: any) {
   try {
     log('info', 'Fetching listing details', { id, checkin, checkout, adults, children });
     
-    const response = await fetchWithUserAgent(listingUrl.toString());
-    const html = await response.text();
+    const { html, finalUrl } = await fetchAirbnbPage(listingUrl, ignoreRobotsText);
     const $ = cheerio.load(html);
     
     // Always an array. A consumer doing details.find(...) should never meet an object.
@@ -828,7 +903,7 @@ async function handleAirbnbListingDetails(params: any) {
         error: parseError instanceof Error ? parseError.message : String(parseError),
         diagnosis,
         id,
-        url: listingUrl.toString()
+        url: finalUrl
       });
       
       return {
@@ -838,7 +913,7 @@ async function handleAirbnbListingDetails(params: any) {
             error: "Failed to parse listing details from Airbnb. The page structure may have changed.",
             details: parseError instanceof Error ? parseError.message : String(parseError),
             diagnosis,
-            listingUrl: listingUrl.toString()
+            listingUrl: finalUrl
           }, null, 2)
         }],
         isError: true
@@ -849,7 +924,7 @@ async function handleAirbnbListingDetails(params: any) {
       content: [{
         type: "text",
         text: JSON.stringify({
-          listingUrl: listingUrl.toString(),
+          listingUrl: finalUrl,
           details: details
         }, null, 2)
       }],
@@ -903,6 +978,7 @@ function log(level: 'info' | 'warn' | 'error', message: string, data?: any) {
 
 log('info', 'Airbnb MCP Server starting', {
   version: VERSION,
+  baseUrl: activeBaseUrl,
   ignoreRobotsTxt: IGNORE_ROBOTS_TXT,
   disableGeocoding: DISABLE_GEOCODING,
   nodeVersion: process.version,
@@ -932,9 +1008,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       arguments: request.params.arguments 
     });
     
+    // The SDK does not check arguments against inputSchema, so stop a call that
+    // lacks its required argument here, before any request. The catch block below
+    // returns these errors as tool results, which lets the model correct the call.
+    const { location, id } = request.params.arguments;
+    const isText = (value: unknown) => typeof value === "string" && value.trim() !== "";
+    if (request.params.name === "airbnb_search" && !isText(location)) {
+      throw new Error('airbnb_search requires "location" as non-empty text, such as "Paris, France"');
+    }
+    // A whole number also works as an id, unless it is too large to be exact.
+    if (request.params.name === "airbnb_listing_details" && !isText(id) && !Number.isSafeInteger(id)) {
+      throw new Error('airbnb_listing_details requires "id" as a string, such as "12345678"');
+    }
+
     // Ensure robots.txt is loaded
-    if (!robotsTxtContent && !IGNORE_ROBOTS_TXT) {
-      await fetchRobotsTxt();
+    if (!robotsTxtByOrigin.has(activeBaseUrl) && !IGNORE_ROBOTS_TXT) {
+      await fetchRobotsTxt(activeBaseUrl);
     }
 
     let result;
@@ -999,6 +1088,7 @@ async function runServer() {
     
     log('info', 'Airbnb MCP Server running on stdio', {
       version: VERSION,
+      baseUrl: activeBaseUrl,
       robotsRespected: !IGNORE_ROBOTS_TXT
     });
     

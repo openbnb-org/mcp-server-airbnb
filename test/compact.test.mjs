@@ -18,6 +18,24 @@ const fixtures = JSON.parse(
 const [typical, noBadges, malformed] = fixtures;
 const BASE = "https://www.airbnb.com";
 
+test("decodeListingId accepts both numeric listing encodings and rejects malformed values", () => {
+  const encode = (value) => Buffer.from(value).toString("base64");
+  for (const prefix of ["StayListing", "DemandStayListing"]) {
+    assert.equal(decodeListingId(encode(`${prefix}:42`)), "42");
+    for (const suffix of ["", "abc", "42:7", "-42", "42.0", "42\n", "42\u0000"]) {
+      assert.equal(decodeListingId(encode(`${prefix}:${suffix}`)), undefined, `${prefix}:${suffix}`);
+    }
+  }
+  for (const value of ["Corrupt:42", "SomethingElse:42", "StayListing42", "42", " StayListing:42"]) {
+    assert.equal(decodeListingId(encode(value)), undefined, value);
+  }
+  for (const value of [undefined, null, 42, {}, "", "!!!not-base64!!!", "Q29ycnVwdDox-MjM0NQ=="]) {
+    assert.equal(decodeListingId(value), undefined);
+  }
+  // Buffer decoding remains permissive: validation applies to the decoded value.
+  assert.equal(decodeListingId(`!!!${encode("StayListing:42")}`), "42");
+});
+
 test("compactSearchResult decodes the listing id and derives the url", () => {
   const out = compactSearchResult(typical, BASE);
   assert.equal(out.id, "1700894224964602838");
@@ -246,3 +264,77 @@ test("search keeps the default response and opts into compact JSON offline", { t
   assert.deepEqual(compactPayload.paginationInfo, paginationInfo);
   assert.deepEqual(compactPayload.searchResults, payload.searchResults.map((result) => compactSearchResult(result, BASE)));
 });
+
+for (const route of ["configured domain", "country-domain handoff"]) {
+  for (const compact of [undefined, false, true]) {
+    test(`search preserves both ID encodings and partial cards with ${route}, compact=${compact}`, { timeout: 10000 }, async (t) => {
+      const origin = "https://www.airbnb.fr";
+      const decodedIds = ["StayListing:42", "DemandStayListing:53610715", "Corrupt:42", "StayListing:abc", "DemandStayListing:42\n"];
+      const raw = decodedIds.map((id) => ({
+        demandStayListing: {
+          id: Buffer.from(id).toString("base64"),
+          description: { name: { localizedStringWithTranslationPreference: "Fixture cabin" } },
+        },
+        structuredContent: { primaryLine: [{ body: "2 beds" }] },
+      }));
+      raw.push({ demandStayListing: { id: "Q29ycnVwdDox-MjM0NQ==" }, structuredContent: { primaryLine: [{ body: "2 beds" }] } });
+      const paginationInfo = { nextPageCursor: "next-ids-page" };
+      const data = { niobeClientData: [["StaysSearch", {
+        data: { presentation: { staysSearch: { results: { searchResults: raw, paginationInfo } } } },
+      }]] };
+      const html = `<script id="data-deferred-state-0">${JSON.stringify(data)}</script>`;
+      const handoff = `<html><body onload="document.forms[0].submit()"><form method="POST" action="${origin}/v2/domain_switch/handoff"></form></body></html>`;
+      const preload = `globalThis.fetch = async (input) => {
+        const url = new URL(String(input));
+        if (!url.pathname.startsWith("/s/")) throw new Error("Unexpected fixture request: " + url);
+        if (${JSON.stringify(route)} === "country-domain handoff" && url.origin === ${JSON.stringify(BASE)}) {
+          return new Response(${JSON.stringify(handoff)});
+        }
+        if (url.origin !== ${JSON.stringify(origin)}) throw new Error("Unexpected fixture origin: " + url);
+        return new Response(${JSON.stringify(html)});
+      };`;
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, join(__dirname, "../dist/index.js")],
+        env: {
+          IGNORE_ROBOTS_TXT: "true", DISABLE_GEOCODING: "true",
+          AIRBNB_BASE_URL: route === "configured domain" ? origin : "",
+        },
+        stderr: "pipe",
+      });
+      transport.stderr.resume();
+      const client = new Client({ name: "compact-domain-fixture-test", version: "1" });
+      t.after(() => client.close());
+      await client.connect(transport);
+      const response = await client.callTool({
+        name: "airbnb_search",
+        arguments: { location: "Fixture", cursor: "previous-ids-page", ...(compact === undefined ? {} : { compact }) },
+      });
+      assert.equal(response.isError, false);
+      const text = response.content[0].text;
+      const payload = JSON.parse(text);
+      assert.equal(text, compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2));
+      assert.equal(new URL(payload.searchUrl).origin, origin);
+      assert.equal(new URL(payload.searchUrl).searchParams.get("cursor"), "previous-ids-page");
+      assert.deepEqual(payload.paginationInfo, paginationInfo);
+      assert.equal(payload.searchResults.length, raw.length);
+      for (const [i, id] of ["42", "53610715"].entries()) {
+        assert.equal(payload.searchResults[i].id, id);
+        assert.equal(payload.searchResults[i].url, `${origin}/rooms/${id}`);
+      }
+      for (const [i, result] of payload.searchResults.entries()) {
+        if (i >= 2) {
+          assert.ok(!("id" in result));
+          assert.ok(!("url" in result));
+        }
+        if (compact) {
+          assert.equal(result.layout, "2 beds");
+          assert.ok(!("demandStayListing" in result));
+        } else {
+          assert.deepEqual(result.demandStayListing, raw[i].demandStayListing);
+          assert.equal(result.structuredContent.primaryLine, "2 beds");
+        }
+      }
+    });
+  }
+}
