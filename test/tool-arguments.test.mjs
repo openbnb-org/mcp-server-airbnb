@@ -30,7 +30,7 @@ const preload = (requestLog) => `
   };
 `;
 
-describe("required tool arguments", () => {
+describe("tool arguments", () => {
   const dir = mkdtempSync(join(tmpdir(), "airbnb-tool-arguments-"));
   const requestLog = join(dir, "requests.txt");
   const client = new Client({ name: "tool-arguments-test", version: "0.0.0" });
@@ -122,8 +122,78 @@ describe("required tool arguments", () => {
     });
   }
 
+  // Guest counts that used to be truncated, misread or sent as "NaN", each with
+  // the argument its error has to name.
+  const badGuests = [
+    [{ adults: 2.5 }, "adults"],
+    [{ adults: 2, children: -1 }, "children"],
+    [{ adults: 2, infants: true }, "infants"],
+    [{ adults: 2, pets: "yes" }, "pets"],
+    [{ adults: "two", children: 2 }, "adults"],
+    [{ adults: "2abc" }, "adults"],
+    [{ adults: "2.5" }, "adults"],
+    [{ adults: "0x10" }, "adults"],
+    [{ adults: "" }, "adults"],
+    [{ adults: null }, "adults"],
+    [{ adults: [3] }, "adults"],
+    [{ adults: 1e21 }, "adults"],
+    [{ pets: "9007199254740993" }, "pets"], // Too large for a JavaScript number to hold exactly.
+  ];
+  // Guest counts that keep their query string. No adults and no children sends none.
+  const keptGuests = [
+    [{}, GUESTS],
+    [{ adults: 2, children: 1, infants: 1, pets: 1 }, "adults=2&children=1&infants=1&pets=1"],
+    [{ adults: "2", children: "1", infants: "1", pets: "1" }, "adults=2&children=1&infants=1&pets=1"],
+    [{ adults: " 2 ", pets: "03" }, "adults=2&children=0&infants=0&pets=3"],
+    [{ adults: 0, children: 1 }, "adults=0&children=1&infants=0&pets=0"],
+    [{ adults: 0, children: 0, infants: 0, pets: 0 }, ""],
+    [{ adults: 0, pets: 2 }, ""],
+  ];
+  const guestTools = [
+    ["airbnb_search", { location: "Paris", placeId: "abc" }, "https://www.airbnb.com/s/Paris/homes?place_id=abc"],
+    ["airbnb_listing_details", { id: "12345678" }, "https://www.airbnb.com/rooms/12345678"],
+  ];
+
+  for (const [tool, required, page] of guestTools) {
+    for (const [guests, argument] of badGuests) {
+      test(`${tool} rejects the guest count ${JSON.stringify(guests)} without a request`, async () => {
+        const { isError, body, requests } = await call(tool, { ...required, ...guests });
+        assert.deepEqual(requests, []);
+        assert.equal(isError, true);
+        assert.match(body.error, new RegExp(`^${tool} requires "${argument}" as a whole number`));
+      });
+    }
+
+    for (const [guests, query] of keptGuests) {
+      test(`${tool} still sends ${query || "no guest counts"} for ${JSON.stringify(guests)}`, async () => {
+        const { isError, requests } = await call(tool, { ...required, ...guests });
+        assert.equal(isError, false);
+        const separator = page.includes("?") ? "&" : "?";
+        assert.deepEqual(requests, [ROBOTS, query ? page + separator + query : page]);
+      });
+    }
+  }
+
+  for (const [tool, argument, args] of [
+    ["airbnb_search", "location", { adults: -1 }],
+    ["airbnb_listing_details", "id", { id: "", pets: 1.5 }],
+  ]) {
+    test(`${tool} reports a missing ${argument} before a bad guest count`, async () => {
+      const { isError, body, requests } = await call(tool, args);
+      assert.deepEqual(requests, []);
+      assert.equal(isError, true);
+      assert.match(body.error, new RegExp(`^${tool} requires "${argument}"`));
+    });
+  }
+
   test("an unknown tool is still a protocol error", async () => {
     const { thrown } = await call("airbnb_unknown", {});
+    assert.equal(thrown?.code, -32601);
+    assert.match(thrown.message, /Unknown tool: airbnb_unknown/);
+  });
+
+  test("an unknown tool with a bad guest count is still a protocol error", async () => {
+    const { thrown } = await call("airbnb_unknown", { adults: -1 });
     assert.equal(thrown?.code, -32601);
     assert.match(thrown.message, /Unknown tool: airbnb_unknown/);
   });
