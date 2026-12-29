@@ -484,6 +484,26 @@ async function fetchWithUserAgent(url: string, timeout: number = 30000): Promise
   }
 }
 
+const GUEST_DEFAULTS = { adults: 1, children: 0, infants: 0, pets: 0 };
+
+// Returns the guest counts of a tool call as URL parameters, or none when there
+// are no adults or children. A supplied count must be a whole number or a string
+// of digits. Anything else throws, because parseInt() used to truncate it, misread
+// it or send "NaN".
+function guestParams(tool: string, args: any): string[][] {
+  const counts = Object.entries(GUEST_DEFAULTS).map(([key, fallback]) => {
+    const value = args[key];
+    if (value === undefined) return fallback;
+    const count = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
+    if (!Number.isSafeInteger(count) || count < 0) {
+      throw new Error(`${tool} requires "${key}" as a whole number, 0 or more, such as 2`);
+    }
+    return count;
+  });
+  if (counts[0] + counts[1] === 0) return [];
+  return Object.keys(GUEST_DEFAULTS).map((key, index) => [key, String(counts[index])]);
+}
+
 // API handlers
 async function handleAirbnbSearch(params: any) {
   const {
@@ -493,8 +513,6 @@ async function handleAirbnbSearch(params: any) {
     checkout,
     adults = 1,
     children = 0,
-    infants = 0,
-    pets = 0,
     minPrice,
     maxPrice,
     cursor,
@@ -532,17 +550,8 @@ async function handleAirbnbSearch(params: any) {
   if (checkout) searchUrl.searchParams.append("checkout", checkout);
   
   // Add guests
-  const adults_int = parseInt(adults.toString());
-  const children_int = parseInt(children.toString());
-  const infants_int = parseInt(infants.toString());
-  const pets_int = parseInt(pets.toString());
-  
-  const totalGuests = adults_int + children_int;
-  if (totalGuests > 0) {
-    searchUrl.searchParams.append("adults", adults_int.toString());
-    searchUrl.searchParams.append("children", children_int.toString());
-    searchUrl.searchParams.append("infants", infants_int.toString());
-    searchUrl.searchParams.append("pets", pets_int.toString());
+  for (const [key, count] of guestParams("airbnb_search", params)) {
+    searchUrl.searchParams.append(key, count);
   }
   
   // Add price range
@@ -723,8 +732,6 @@ async function handleAirbnbListingDetails(params: any) {
     checkout,
     adults = 1,
     children = 0,
-    infants = 0,
-    pets = 0,
     ignoreRobotsText = false,
   } = params;
 
@@ -736,17 +743,8 @@ async function handleAirbnbListingDetails(params: any) {
   if (checkout) listingUrl.searchParams.append("check_out", checkout);
   
   // Add guests
-  const adults_int = parseInt(adults.toString());
-  const children_int = parseInt(children.toString());
-  const infants_int = parseInt(infants.toString());
-  const pets_int = parseInt(pets.toString());
-  
-  const totalGuests = adults_int + children_int;
-  if (totalGuests > 0) {
-    listingUrl.searchParams.append("adults", adults_int.toString());
-    listingUrl.searchParams.append("children", children_int.toString());
-    listingUrl.searchParams.append("infants", infants_int.toString());
-    listingUrl.searchParams.append("pets", pets_int.toString());
+  for (const [key, count] of guestParams("airbnb_listing_details", params)) {
+    listingUrl.searchParams.append(key, count);
   }
 
   // Check if path is allowed by robots.txt
@@ -1006,6 +1004,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // A whole number also works as an id, unless it is too large to be exact.
     if (request.params.name === "airbnb_listing_details" && !isText(id) && !Number.isSafeInteger(id)) {
       throw new Error('airbnb_listing_details requires "id" as a string, such as "12345678"');
+    }
+    // A bad guest count stops here too, so that it fails before any request.
+    if (request.params.name === "airbnb_search" || request.params.name === "airbnb_listing_details") {
+      guestParams(request.params.name, request.params.arguments);
     }
 
     // Ensure robots.txt is loaded
