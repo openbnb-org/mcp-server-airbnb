@@ -30,19 +30,23 @@ async function run(baseUrl) {
   });
   let stderr = "";
   transport.stderr.on("data", (chunk) => { stderr += chunk; });
+  // FETCH lines travel on a different pipe from the tool results, so a result can
+  // arrive first. Only the end of stderr shows that every line is in.
+  const stderrEnded = new Promise((done) => transport.stderr.once("end", done));
   const client = new Client({ name: "base-url-pin-test", version: "0.0.0" });
+  const texts = [];
   try {
     await client.connect(transport);
-    const texts = [];
     for (const [name, args] of [["airbnb_search", { location: "Paris" }], ["airbnb_listing_details", { id: "1" }]]) {
       const result = await client.callTool({ name, arguments: args });
       texts.push(result.content[0].text);
     }
-    const pages = [...stderr.matchAll(/^FETCH (\S+)$/gm)].map((m) => m[1]).filter((url) => !url.endsWith("/robots.txt"));
-    return { texts, pages };
   } finally {
     await client.close();
   }
+  await stderrEnded;
+  const pages = [...stderr.matchAll(/^FETCH (\S+)$/gm)].map((m) => m[1]).filter((url) => !url.endsWith("/robots.txt"));
+  return { texts, pages };
 }
 
 for (const pinned of ["https://www.airbnb.co.uk", "https://www.airbnb.com"]) {
