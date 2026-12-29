@@ -204,13 +204,29 @@ class MCPTester {
         throw new Error('Invalid response format');
       }
       
-      const content = JSON.parse(result.content[0].text);
-      
-      if (content.error) {
-        console.log('⚠️  Listing details returned error (expected for dummy ID):', content.error);
-        return true; // This is expected behavior
+      let content;
+      try {
+        content = JSON.parse(result.content[0].text);
+      } catch {
+        // The parser's message quotes the response, so don't pass it on.
+        throw new Error('Listing details returned invalid JSON');
       }
-      
+
+      if (result.isError || content?.error) {
+        throw new Error(`Listing details tool failed: ${content?.error || 'no error message'}`);
+      }
+
+      if (!Array.isArray(content?.details)) {
+        throw new Error('Invalid details: expected an array');
+      }
+
+      // Highlights are optional in general. This listing had them in all 23 live
+      // workflow runs checked (2026-12-08 to 2026-12-29), so require them here.
+      const highlights = content.details.find((section) => section?.id === 'HIGHLIGHTS_DEFAULT')?.highlights;
+      if (typeof highlights !== 'string' || !highlights.trim()) {
+        throw new Error('HIGHLIGHTS_DEFAULT has no highlights text');
+      }
+
       console.log('✅ Listing details tool responded correctly');
       return true;
     } catch (error) {

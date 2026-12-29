@@ -76,12 +76,43 @@ for (const [label, response, expected] of messageCases) {
   });
 }
 
-test("listing details still accepts the dummy-ID payload error", async (t) => {
-  t.mock.method(console, "log", () => {});
-  t.mock.method(console, "error", () => {});
-  const tester = new MCPTester();
-  tester.sendRequest = async () => toolResponse({ error: "Listing not found" });
-  assert.equal(await tester.testListingDetailsTool(), true);
-  tester.sendRequest = async () => ({ error: { message: "Internal error" } });
-  assert.equal(await tester.testListingDetailsTool(), false);
-});
+const amenities = { id: "AMENITIES_DEFAULT", seeAllAmenitiesGroups: "Kitchen" };
+
+function listing(highlights) {
+  return toolResponse({ details: [amenities, { id: "HIGHLIGHTS_DEFAULT", highlights }] });
+}
+
+const noHighlights = "HIGHLIGHTS_DEFAULT has no highlights text";
+const invalidDetails = "Invalid details: expected an array";
+
+// [label, response, logged failure or null for a pass]
+const listingCases = [
+  ["highlights present", listing("Self check-in"), null],
+  ["highlights field gone", listing(undefined), noHighlights],
+  ["blank highlights", listing("  "), noHighlights],
+  ["non-string highlights", listing(["Self check-in"]), noHighlights],
+  ["highlights section gone", toolResponse({ details: [amenities] }), noHighlights],
+  ["empty details", toolResponse({ details: [] }), noHighlights],
+  ["missing details", toolResponse({}), invalidDetails],
+  ["non-array details", toolResponse({ details: "none" }), invalidDetails],
+  ["payload error", toolResponse({ error: "HTTP 403" }), "Listing details tool failed: HTTP 403"],
+  ["MCP error without an error field", toolResponse({ details: [] }, true),
+    "Listing details tool failed: no error message"],
+  ["non-JSON text", { result: { content: [{ type: "text", text: "<html>page</html>" }] } },
+    "Listing details returned invalid JSON"],
+  ["JSON-RPC error", { error: { message: "Internal error" } }, "Server error: Internal error"],
+  ["missing content", { result: {} }, "Invalid response format"],
+];
+
+for (const [label, response, failure] of listingCases) {
+  test(`testListingDetailsTool verdict: ${label}`, async (t) => {
+    t.mock.method(console, "log", () => {});
+    const errorLog = t.mock.method(console, "error", () => {});
+    const tester = new MCPTester();
+    tester.sendRequest = async () => response;
+
+    assert.equal(await tester.testListingDetailsTool(), failure === null);
+    assert.deepEqual(errorLog.mock.calls.map((call) => call.arguments),
+      failure === null ? [] : [["❌ airbnb_listing_details test failed:", failure]]);
+  });
+}
