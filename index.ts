@@ -1000,6 +1000,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // returns these errors as tool results, which lets the model correct the call.
     const { location, id } = request.params.arguments;
     const isText = (value: unknown) => typeof value === "string" && value.trim() !== "";
+    // A minPrice above maxPrice stops here as well. The search used to send both
+    // and report success. Only two finite numbers are compared, and any other
+    // value is passed on as before. A search without a location skips this, so
+    // the check below still reports the missing location first.
+    const { minPrice, maxPrice } = request.params.arguments;
+    const reversed = typeof minPrice === "number" && typeof maxPrice === "number" &&
+      Number.isFinite(minPrice) && Number.isFinite(maxPrice) && minPrice > maxPrice;
+    if (request.params.name === "airbnb_search" && isText(location) && reversed) {
+      throw new Error('airbnb_search requires "minPrice" no higher than "maxPrice"');
+    }
     if (request.params.name === "airbnb_search" && !isText(location)) {
       throw new Error('airbnb_search requires "location" as non-empty text, such as "Paris, France"');
     }

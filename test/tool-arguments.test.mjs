@@ -108,6 +108,55 @@ describe("required tool arguments", () => {
     ]);
   });
 
+  // A minPrice above maxPrice, both numbers, used to be sent on with a success.
+  for (const [minPrice, maxPrice] of [[300, 100], [100.5, 100.4], [100, 0]]) {
+    test(`airbnb_search rejects minPrice ${minPrice} above maxPrice ${maxPrice} without a request`, async () => {
+      const { isError, body, requests } = await call("airbnb_search", { location: "Paris", minPrice, maxPrice });
+      assert.deepEqual(requests, []);
+      assert.equal(isError, true);
+      assert.match(body.error, /^airbnb_search requires "minPrice" no higher than "maxPrice"/);
+    });
+  }
+
+  // Price bounds that are sent as before, each with the query string it adds.
+  const keptPrices = [
+    [{ minPrice: 99.5, maxPrice: 300.75 }, "&price_min=99.5&price_max=300.75"],
+    [{ minPrice: 0, maxPrice: 0 }, "&price_min=0&price_max=0"],
+    [{ minPrice: 200, maxPrice: 200 }, "&price_min=200&price_max=200"],
+    [{ minPrice: 300 }, "&price_min=300"],
+    [{ maxPrice: 100 }, "&price_max=100"],
+    [{ minPrice: 300, maxPrice: null }, "&price_min=300"],
+    [{ minPrice: "300", maxPrice: "100" }, "&price_min=300&price_max=100"],
+    [{ minPrice: "300", maxPrice: 100 }, "&price_min=300&price_max=100"],
+    [{ minPrice: 300, maxPrice: "100" }, "&price_min=300&price_max=100"],
+  ];
+  for (const [prices, sent] of keptPrices) {
+    test(`airbnb_search still sends the prices ${JSON.stringify(prices)}`, async () => {
+      const { isError, requests } = await call("airbnb_search", { location: "Paris", placeId: "abc", ...prices });
+      assert.equal(isError, false);
+      assert.deepEqual(requests, [ROBOTS, `https://www.airbnb.com/s/Paris/homes?place_id=abc&${GUESTS}${sent}`]);
+    });
+  }
+
+  test("airbnb_search reports a missing location before reversed prices", async () => {
+    const { isError, body, requests } = await call("airbnb_search", { minPrice: 300, maxPrice: 100 });
+    assert.deepEqual(requests, []);
+    assert.equal(isError, true);
+    assert.match(body.error, /^airbnb_search requires "location"/);
+  });
+
+  test("airbnb_listing_details still ignores reversed prices", async () => {
+    const { isError, requests } = await call("airbnb_listing_details", { id: "12345678", minPrice: 300, maxPrice: 100 });
+    assert.equal(isError, false);
+    assert.deepEqual(requests, [ROBOTS, `https://www.airbnb.com/rooms/12345678?${GUESTS}`]);
+  });
+
+  test("an unknown tool with reversed prices is still a protocol error", async () => {
+    const { thrown } = await call("airbnb_unknown", { minPrice: 300, maxPrice: 100 });
+    assert.equal(thrown?.code, -32601);
+    assert.match(thrown.message, /Unknown tool: airbnb_unknown/);
+  });
+
   test("airbnb_search still skips geocoding when placeId comes with a location", async () => {
     const { isError, requests } = await call("airbnb_search", { location: "Paris", placeId: "abc" });
     assert.equal(isError, false);
