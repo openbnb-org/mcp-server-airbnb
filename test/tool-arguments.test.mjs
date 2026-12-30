@@ -114,6 +114,97 @@ describe("required tool arguments", () => {
     assert.deepEqual(requests, [ROBOTS, `https://www.airbnb.com/s/Paris/homes?place_id=abc&${GUESTS}`]);
   });
 
+  // propertyType values outside the four supported ones. The search used to drop
+  // most of them and report success, and it sent the three inherited names as the filter.
+  const badPropertyTypes = [
+    "apartment",
+    "hotel",
+    "Entire_Home",
+    " private_room ",
+    "1",
+    "constructor",
+    "toString",
+    "__proto__",
+    0,
+    1,
+    false,
+    true,
+    [],
+    ["entire_home"],
+    {},
+    { toString: "x" },
+  ];
+  // The supported values with the ID each one sends, and the three ways to ask for no filter.
+  const keptPropertyTypes = [
+    [{ propertyType: "entire_home" }, "1"],
+    [{ propertyType: "private_room" }, "2"],
+    [{ propertyType: "shared_room" }, "3"],
+    [{ propertyType: "hotel_room" }, "4"],
+    [{}, undefined],
+    [{ propertyType: null }, undefined],
+    [{ propertyType: "" }, undefined],
+  ];
+  const paris = { location: "Paris", placeId: "abc" };
+  const parisPage = "https://www.airbnb.com/s/Paris/homes?place_id=abc";
+
+  for (const propertyType of badPropertyTypes) {
+    test(`airbnb_search rejects the propertyType ${JSON.stringify(propertyType)} without a request`, async () => {
+      const { isError, body, requests } = await call("airbnb_search", { ...paris, propertyType });
+      assert.deepEqual(requests, []);
+      assert.equal(isError, true);
+      assert.equal(
+        body.error,
+        'airbnb_search requires "propertyType" as one of "entire_home", "private_room", "shared_room", "hotel_room", or left out'
+      );
+    });
+  }
+
+  for (const [args, id] of keptPropertyTypes) {
+    test(`airbnb_search still sends ${id ? `property type ID ${id}` : "no property type"} for ${JSON.stringify(args)}`, async () => {
+      const { isError, requests } = await call("airbnb_search", { ...paris, ...args });
+      assert.equal(isError, false);
+      const filter = id ? `&l2_property_type_ids%5B%5D=${id}` : "";
+      assert.deepEqual(requests, [ROBOTS, `${parisPage}&${GUESTS}${filter}`]);
+    });
+  }
+
+  test("airbnb_search still sends a propertyType between the prices and the cursor", async () => {
+    const { isError, requests } = await call("airbnb_search", {
+      ...paris, checkin: "2027-03-10", checkout: "2027-03-14", minPrice: 50, maxPrice: 200, cursor: "abc", propertyType: "private_room",
+    });
+    assert.equal(isError, false);
+    assert.deepEqual(requests, [
+      ROBOTS,
+      `${parisPage}&checkin=2027-03-10&checkout=2027-03-14&${GUESTS}` +
+        "&price_min=50&price_max=200&l2_property_type_ids%5B%5D=2&cursor=abc",
+    ]);
+  });
+
+  test("airbnb_search reports a missing location before an unsupported propertyType", async () => {
+    const { isError, body, requests } = await call("airbnb_search", { propertyType: "apartment" });
+    assert.deepEqual(requests, []);
+    assert.equal(isError, true);
+    assert.match(body.error, /^airbnb_search requires "location"/);
+  });
+
+  test("airbnb_search still ignores the unknown argument property_type", async () => {
+    const { isError, requests } = await call("airbnb_search", { ...paris, property_type: "apartment" });
+    assert.equal(isError, false);
+    assert.deepEqual(requests, [ROBOTS, `${parisPage}&${GUESTS}`]);
+  });
+
+  test("airbnb_listing_details still ignores a propertyType", async () => {
+    const { isError, requests } = await call("airbnb_listing_details", { id: "12345678", propertyType: "apartment" });
+    assert.equal(isError, false);
+    assert.deepEqual(requests, [ROBOTS, `https://www.airbnb.com/rooms/12345678?${GUESTS}`]);
+  });
+
+  test("an unknown tool with an unsupported propertyType is still a protocol error", async () => {
+    const { thrown } = await call("airbnb_unknown", { propertyType: "apartment" });
+    assert.equal(thrown?.code, -32601);
+    assert.match(thrown.message, /Unknown tool: airbnb_unknown/);
+  });
+
   for (const id of ["12345678", "1234567890123456789", 12345678]) {
     test(`airbnb_listing_details still accepts the ${typeof id} id ${id}`, async () => {
       const { isError, requests } = await call("airbnb_listing_details", { id });
