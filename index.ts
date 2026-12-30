@@ -972,6 +972,31 @@ log('info', 'Airbnb MCP Server starting', {
   platform: process.platform
 });
 
+// Days in each month of a year that is not a leap year.
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+// Stops a tool call whose stay dates cannot be right. A supplied checkin or
+// checkout has to be a real calendar day written as YYYY-MM-DD, and checkout
+// cannot be before checkin. Only the digits are read, so no timezone is involved.
+function checkStayDates(tool: string, args: any): void {
+  for (const key of ["checkin", "checkout"]) {
+    const value: unknown = args[key];
+    // null and "" count as not supplied. The handlers leave them out of the URL.
+    if (value === undefined || value === null || value === "") continue;
+    const [year, month, day] = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+      ? value.split("-").map(Number)
+      : [0, 0, 0];
+    const leapDay = month === 2 && year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 1 : 0;
+    if (month < 1 || month > 12 || day < 1 || day > MONTH_DAYS[month - 1] + leapDay) {
+      throw new Error(`${tool} requires "${key}" as a real date in YYYY-MM-DD format, such as "2027-03-10"`);
+    }
+  }
+  // Each date is now YYYY-MM-DD or left out, so comparing the text compares the days.
+  if (args.checkin && args.checkout && args.checkout < args.checkin) {
+    throw new Error(`${tool} requires "checkout" on the same day as "checkin" or later`);
+  }
+}
+
 // Set up request handlers
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: AIRBNB_TOOLS,
@@ -1006,6 +1031,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // A whole number also works as an id, unless it is too large to be exact.
     if (request.params.name === "airbnb_listing_details" && !isText(id) && !Number.isSafeInteger(id)) {
       throw new Error('airbnb_listing_details requires "id" as a string, such as "12345678"');
+    }
+
+    // Stay dates are checked here too, so that a bad one fails before any request.
+    if (request.params.name === "airbnb_search" || request.params.name === "airbnb_listing_details") {
+      checkStayDates(request.params.name, request.params.arguments);
     }
 
     // Ensure robots.txt is loaded
