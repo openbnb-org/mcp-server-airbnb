@@ -485,6 +485,22 @@ async function fetchWithUserAgent(url: string, timeout: number = 30000): Promise
 }
 
 // API handlers
+
+// Returns the index of the niobeClientData entry that holds the search results.
+// Normally that is entry 0. Another entry is used only when it is the one entry on
+// the page that carries a search and it has a result list. With several searches
+// there is no way to tell which one answers this request, so the index stays 0 and
+// the handler reports the parse error for entry 0.
+function searchEntryIndex(clientData: any): number {
+  const entries = clientData?.niobeClientData;
+  if (!Array.isArray(entries)) return 0;
+  const searchOf = (entry: any) => entry?.[1]?.data?.presentation?.staysSearch;
+  const withSearch = entries.flatMap((entry, index) => (searchOf(entry) != null ? [index] : []));
+  if (withSearch.length !== 1) return 0;
+  const [index] = withSearch;
+  return Array.isArray(searchOf(entries[index]).results?.searchResults) ? index : 0;
+}
+
 async function handleAirbnbSearch(params: any) {
   const {
     location,
@@ -644,7 +660,7 @@ async function handleAirbnbSearch(params: any) {
       }
       
       const clientData = JSON.parse(scriptContent);
-      const results = clientData.niobeClientData[0][1].data.presentation.staysSearch.results;
+      const results = clientData.niobeClientData[searchEntryIndex(clientData)][1].data.presentation.staysSearch.results;
       cleanObject(results);
       
       staysSearchResults = {
@@ -663,7 +679,7 @@ async function handleAirbnbSearch(params: any) {
     } catch (parseError) {
       let parsedRaw: any = null;
       try { parsedRaw = JSON.parse(scriptContent); } catch (_) {}
-      const searchPath = ['niobeClientData', '0', '1', 'data', 'presentation', 'staysSearch', 'results'];
+      const searchPath = ['niobeClientData', String(searchEntryIndex(parsedRaw)), '1', 'data', 'presentation', 'staysSearch', 'results'];
       const diagnosis = parsedRaw ? diagnoseJsonPath(parsedRaw, searchPath) : 'Could not parse script content as JSON';
 
       log('error', 'Failed to parse search results', {
