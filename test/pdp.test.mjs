@@ -82,6 +82,56 @@ test("a group mixing available and unavailable items marks the unavailable ones"
   ]);
 });
 
+// --- The handler keys the recovered groups by category, which merges groups that
+// share a title or have none. Mixed availability is judged over the merged group. ---
+
+const recoveredGroups = (groups) =>
+  keyAmenityGroups(extractAmenities({ amenities: { seeAllAmenitiesGroups: groups } }))
+    .seeAllAmenitiesGroups;
+
+test("groups merged under one title mark unavailable items like a single mixed group", () => {
+  const washer = { title: "Washer", available: true };
+  const dryer = { title: "Dryer", available: false };
+  const split = [
+    { title: "Laundry", amenities: [washer] },
+    { title: "Laundry", amenities: [dryer] },
+  ];
+  assert.deepEqual(recoveredGroups(split), { Laundry: ["Washer", "Dryer — unavailable"] });
+  assert.deepEqual(
+    recoveredGroups(split),
+    recoveredGroups([{ title: "Laundry", amenities: [washer, dryer] }])
+  );
+  // The extractor still returns one entry per input group, in order.
+  assert.deepEqual(extractAmenities({ amenities: { seeAllAmenitiesGroups: split } }), {
+    seeAllAmenitiesGroups: [
+      { title: "Laundry", amenities: ["Washer"] },
+      { title: "Laundry", amenities: ["Dryer — unavailable"] },
+    ],
+  });
+});
+
+test("an untitled group and one titled 'Other' merge and mark unavailable items", () => {
+  const out = recoveredGroups([
+    { amenities: [{ title: "Washer" }] },
+    { title: "Other", amenities: [{ title: "Dryer", subtitle: "In building", available: false }] },
+  ]);
+  assert.deepEqual(out, { Other: ["Washer", "Dryer (In building) — unavailable"] });
+});
+
+test("merging leaves separate and all-unavailable categories unmarked", () => {
+  const out = recoveredGroups([
+    { title: "Laundry", amenities: [{ title: "Washer", available: true }] },
+    { title: "Not included", amenities: [{ title: "Dryer", available: false }] },
+    { title: "Laundry", amenities: [{ title: "Iron" }] },
+    { title: "Not included", amenities: [{ title: "Hot water", available: false }] },
+  ]);
+  assert.deepEqual(out, {
+    Laundry: ["Washer", "Iron"],
+    "Not included": ["Dryer", "Hot water"],
+  });
+  assert.deepEqual(Object.keys(out), ["Laundry", "Not included"]);
+});
+
 test("extractHighlights joins a subtitle onto its title when present", () => {
   const out = extractHighlights(findPdpPresentation(fx.healthy));
   assert.deepEqual(out.highlights, [
