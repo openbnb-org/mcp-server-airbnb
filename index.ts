@@ -549,8 +549,8 @@ async function handleAirbnbSearch(params: any) {
   if (minPrice != null) searchUrl.searchParams.append("price_min", minPrice.toString());
   if (maxPrice != null) searchUrl.searchParams.append("price_max", maxPrice.toString());
   
-  // Add property type filter
-  if (propertyType && PROPERTY_TYPE_IDS[propertyType]) {
+  // Add property type filter. The call handler has already rejected any other value.
+  if (propertyType) {
     searchUrl.searchParams.append("l2_property_type_ids[]", PROPERTY_TYPE_IDS[propertyType]);
   }
 
@@ -1002,6 +1002,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const isText = (value: unknown) => typeof value === "string" && value.trim() !== "";
     if (request.params.name === "airbnb_search" && !isText(location)) {
       throw new Error('airbnb_search requires "location" as non-empty text, such as "Paris, France"');
+    }
+    // An unsupported propertyType stops here as well. The search used to leave it
+    // out without a word and run with no filter. undefined, null and "" still mean
+    // no filter.
+    const { propertyType } = request.params.arguments;
+    const supported = typeof propertyType === "string" && Object.keys(PROPERTY_TYPE_IDS).includes(propertyType);
+    if (request.params.name === "airbnb_search" && propertyType != null && propertyType !== "" && !supported) {
+      const choices = Object.keys(PROPERTY_TYPE_IDS).map((choice) => `"${choice}"`).join(", ");
+      throw new Error(`airbnb_search requires "propertyType" as one of ${choices}, or left out`);
     }
     // A whole number also works as an id, unless it is too large to be exact.
     if (request.params.name === "airbnb_listing_details" && !isText(id) && !Number.isSafeInteger(id)) {
