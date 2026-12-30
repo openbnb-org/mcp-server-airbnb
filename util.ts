@@ -120,6 +120,16 @@ export function extractAmenities(pdp: any): any | null {
     return markUnavailable && a?.available === false ? `${base} — unavailable` : base;
   };
 
+  // keyAmenityGroups files groups that share a category under one key, and they
+  // read as one group from then on. Collect what each category will hold, so mixed
+  // availability is judged over the merged group and not one input group at a time.
+  const merged = new Map<string, any[]>();
+  for (const group of groups) {
+    if (!Array.isArray(group?.amenities)) continue;
+    const category = amenityCategory(group);
+    merged.set(category, (merged.get(category) ?? []).concat(group.amenities));
+  }
+
   const mapped = groups
     .map((group: any) => {
       const items = Array.isArray(group?.amenities) ? group.amenities : [];
@@ -128,9 +138,10 @@ export function extractAmenities(pdp: any): any | null {
       // each item would just repeat it. A group holding both is the case that needs
       // help: the name cannot speak for every item, so the unavailable ones say it
       // themselves rather than reading as amenities the listing offers.
+      const all = merged.get(amenityCategory(group)) ?? items;
       const mixed =
-        items.some((a: any) => a?.available === false) &&
-        items.some((a: any) => a?.available !== false);
+        all.some((a: any) => a?.available === false) &&
+        all.some((a: any) => a?.available !== false);
       const amenities = items.map((a: any) => label(a, mixed)).filter(Boolean);
       return amenities.length ? { title: group?.title, amenities } : null;
     })
@@ -142,6 +153,12 @@ export function extractAmenities(pdp: any): any | null {
     ...(pdp?.amenities?.title ? { title: pdp.amenities.title } : {}),
     seeAllAmenitiesGroups: mapped,
   };
+}
+
+// The category keyAmenityGroups files a group under: its title, or "Other" when it
+// has none. Groups that share one are merged there.
+function amenityCategory(group: any): string {
+  return String(group?.title || "Other");
 }
 
 /**
@@ -168,7 +185,7 @@ export function keyAmenityGroups(section: any): any {
   for (const group of groups) {
     const items = Array.isArray(group?.amenities) ? group.amenities : [];
     if (!items.length) continue;
-    const key = group?.title || "Other";
+    const key = amenityCategory(group);
     keyed[key] = keyed[key] ? keyed[key].concat(items) : items;
   }
 
