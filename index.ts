@@ -880,7 +880,11 @@ async function handleAirbnbListingDetails(params: any) {
             // Merge onto the section rather than replacing it. A stub can be partial —
             // carrying a title while missing the content — and rebuilding from `id`
             // alone would throw away whatever the section tree did manage to supply.
-            return { ...section, ...flattenArraysInObject(keyAmenityGroups(replacement.value)) };
+            const filled = flattenArraysInObject(keyAmenityGroups(replacement.value));
+            // A section that already has the content key holds an empty map: it lacks
+            // only the groups, so its title and other fields stay as they are.
+            const key = replacement.contentKey;
+            return { ...section, ...(section[key] ? { [key]: filled[key] } : filled) };
           }
           return section;
         });

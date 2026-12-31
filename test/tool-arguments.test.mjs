@@ -32,6 +32,11 @@ const LISTING_PAGES = {
   "111": [sections(none), pdp(groups("Kitchen", "Oven"), btoa("DemandStayListing:111"))],
   "222": [sections(none), pdp(groups("Kitchen", "Oven"), btoa("DemandStayListing:999"))],
   "333": [sections(none), pdp(groups("Kitchen", "Oven"), "%%%")],
+  "conflicting-title": [sections(none), pdp({ title: "What this place offers", ...groups("Kitchen", "Oven") })],
+  "untitled-section": [
+    sections({ ...none, title: undefined }),
+    pdp({ title: "What this place offers", ...groups("Kitchen", "Oven") }),
+  ],
 };
 
 const ROBOTS = "https://www.airbnb.com/robots.txt";
@@ -159,6 +164,16 @@ describe("required tool arguments", () => {
 
   test("airbnb_listing_details leaves an empty amenities section when the only entry has a malformed id", async () => {
     await assertAmenities("333", {});
+  });
+
+  test("airbnb_listing_details keeps the title of an empty amenities section that it fills", async () => {
+    await assertAmenities("conflicting-title", { Kitchen: "Oven" });
+  });
+
+  test("airbnb_listing_details adds no title to an empty amenities section that it fills", async () => {
+    const { isError, body } = await call("airbnb_listing_details", { id: "untitled-section" });
+    assert.equal(isError, false);
+    assert.deepEqual(body.details[0], { id: "AMENITIES_DEFAULT", seeAllAmenitiesGroups: { Kitchen: "Oven" } });
   });
 
   for (const [tool, argument] of [["airbnb_search", "location"], ["airbnb_listing_details", "id"]]) {
