@@ -7,6 +7,38 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
+// The niobeClientData of the listing pages that the stub serves for these ids. Each
+// page has an amenities section titled "Offers" and one highlight of its own. Every
+// pdpPresentation carries a different highlight, which must never replace that one.
+const sections = (amenities) => ["", { data: { presentation: { stayProductDetailPage: { sections: { sections: [
+  { sectionId: "AMENITIES_DEFAULT", section: { title: "Offers", ...amenities } },
+  { sectionId: "HIGHLIGHTS_DEFAULT", section: { highlights: [{ title: "Self check-in" }] } },
+] } } } } }];
+const groups = (group, ...items) =>
+  ({ seeAllAmenitiesGroups: [{ title: group, amenities: items.map((title) => ({ title })) }] });
+const pdp = (amenities, id) =>
+  ["", { data: { node: { id, pdpPresentation: { amenities, highlights: [{ title: "Pool" }] } } } }];
+const none = { seeAllAmenitiesGroups: [] };
+const kitchen = pdp(groups("Kitchen", "Oven"));
+const bathroom = pdp(groups("Bathroom", "Hair dryer"));
+const LISTING_PAGES = {
+  "no-groups": [sections(none), kitchen],
+  "groups-without-amenities": [sections(groups("Bathroom")), kitchen],
+  "own-groups": [sections(groups("Bathroom", "Hair dryer")), kitchen],
+  "no-pdp": [sections(none)],
+  "pdp-without-amenities": [sections(none), pdp(none)],
+  "two-pdps": [sections(none), kitchen, bathroom],
+  "no-group-list-and-two-pdps": [sections({}), kitchen, bathroom],
+  "111": [sections(none), pdp(groups("Kitchen", "Oven"), btoa("DemandStayListing:111"))],
+  "222": [sections(none), pdp(groups("Kitchen", "Oven"), btoa("DemandStayListing:999"))],
+  "333": [sections(none), pdp(groups("Kitchen", "Oven"), "%%%")],
+  "conflicting-title": [sections(none), pdp({ title: "What this place offers", ...groups("Kitchen", "Oven") })],
+  "untitled-section": [
+    sections({ ...none, title: undefined }),
+    pdp({ title: "What this place offers", ...groups("Kitchen", "Oven") }),
+  ],
+};
+
 const ROBOTS = "https://www.airbnb.com/robots.txt";
 const GUESTS = "adults=1&children=0&infants=0&pets=0";
 
@@ -15,6 +47,7 @@ const GUESTS = "adults=1&children=0&infants=0&pets=0";
 // robots.txt always fails, which makes the server ask for it again on each call.
 const preload = (requestLog) => `
   import { appendFileSync } from "node:fs";
+  const listingPages = ${JSON.stringify(LISTING_PAGES)};
   const page = { niobeClientData: [["", { data: { presentation: {
     staysSearch: { results: { searchResults: [], paginationInfo: {} } },
     stayProductDetailPage: { sections: { sections: [] } },
@@ -23,6 +56,10 @@ const preload = (requestLog) => `
     appendFileSync(${JSON.stringify(requestLog)}, url + "\\n");
     const { hostname, pathname } = new URL(url);
     if (pathname === "/robots.txt") return new Response("", { status: 503 });
+    const listingPage = listingPages[pathname.split("/")[2]];
+    if (listingPage) {
+      return new Response('<script id="data-deferred-state-0">' + JSON.stringify({ niobeClientData: listingPage }) + "</script>");
+    }
     if (hostname === "photon.komoot.io") {
       return Response.json({ features: [{ properties: { type: "city", extent: [2, 49, 3, 48] } }] });
     }
@@ -85,6 +122,59 @@ describe("required tool arguments", () => {
       { id: 2 ** 60 }, // Too large for a JavaScript number to hold exactly.
     ],
   };
+
+  // Checks what airbnb_listing_details returns for a listing page above. The title
+  // and the highlight always come from the section tree; only the amenities differ.
+  async function assertAmenities(id, seeAllAmenitiesGroups) {
+    const { isError, body } = await call("airbnb_listing_details", { id });
+    assert.equal(isError, false);
+    assert.deepEqual(body.details, [
+      { id: "AMENITIES_DEFAULT", title: "Offers", seeAllAmenitiesGroups },
+      { id: "HIGHLIGHTS_DEFAULT", highlights: "Self check-in" },
+    ]);
+  }
+
+  for (const id of ["no-groups", "groups-without-amenities"]) {
+    test(`airbnb_listing_details fills an amenities section that has no amenities for ${id}`, async () => {
+      await assertAmenities(id, { Kitchen: "Oven" });
+    });
+  }
+
+  test("airbnb_listing_details still keeps the amenities that a section has", async () => {
+    await assertAmenities("own-groups", { Bathroom: "Hair dryer" });
+  });
+
+  for (const id of ["no-pdp", "pdp-without-amenities", "two-pdps"]) {
+    test(`airbnb_listing_details still returns the empty amenities section for ${id}`, async () => {
+      await assertAmenities(id, {});
+    });
+  }
+
+  test("airbnb_listing_details still fills a section without a group list when two entries carry a pdpPresentation", async () => {
+    await assertAmenities("no-group-list-and-two-pdps", { Kitchen: "Oven" });
+  });
+
+  test("airbnb_listing_details fills an empty amenities section from an entry that names the listing", async () => {
+    await assertAmenities("111", { Kitchen: "Oven" });
+  });
+
+  test("airbnb_listing_details leaves an empty amenities section when the only entry names another listing", async () => {
+    await assertAmenities("222", {});
+  });
+
+  test("airbnb_listing_details leaves an empty amenities section when the only entry has a malformed id", async () => {
+    await assertAmenities("333", {});
+  });
+
+  test("airbnb_listing_details keeps the title of an empty amenities section that it fills", async () => {
+    await assertAmenities("conflicting-title", { Kitchen: "Oven" });
+  });
+
+  test("airbnb_listing_details adds no title to an empty amenities section that it fills", async () => {
+    const { isError, body } = await call("airbnb_listing_details", { id: "untitled-section" });
+    assert.equal(isError, false);
+    assert.deepEqual(body.details[0], { id: "AMENITIES_DEFAULT", seeAllAmenitiesGroups: { Kitchen: "Oven" } });
+  });
 
   for (const [tool, argument] of [["airbnb_search", "location"], ["airbnb_listing_details", "id"]]) {
     for (const args of rejected[tool]) {

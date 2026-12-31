@@ -852,14 +852,39 @@ async function handleAirbnbListingDetails(params: any) {
           HIGHLIGHTS_DEFAULT: { value: extractHighlights(pdp), contentKey: "highlights" },
         };
 
+        // A group list with no amenities is missing content too, but by now it is an
+        // empty map, which is truthy. Fill it only when the page has one
+        // pdpPresentation and that entry has no id or names the requested listing.
+        const pdpNodes = clientData.niobeClientData
+          .map((entry: any) => entry?.[1]?.data?.node)
+          .filter((node: any) => node?.pdpPresentation);
+        const mayBeThisListing = (nodeId: unknown) => {
+          if (nodeId == null) return true;
+          if (typeof nodeId !== "string") return false;
+          try {
+            return atob(nodeId).match(/^(?:DemandStayListing:)?([0-9]+)$/)?.[1] === String(id);
+          } catch {
+            return false; // not base64
+          }
+        };
+        const canFillEmptyAmenities = pdpNodes.length === 1 && mayBeThisListing(pdpNodes[0].id);
+        const hasEmptyAmenityMap = (section: any) => {
+          const groups = section.seeAllAmenitiesGroups;
+          return section.id === "AMENITIES_DEFAULT" && !!groups && typeof groups === "object" && Object.keys(groups).length === 0;
+        };
+
         extracted = extracted.map((section: any) => {
           const replacement = fromPdp[section.id];
-          if (replacement?.value && !section[replacement.contentKey]) {
+          if (replacement?.value && (!section[replacement.contentKey] || (canFillEmptyAmenities && hasEmptyAmenityMap(section)))) {
             recovered.push(section.id);
             // Merge onto the section rather than replacing it. A stub can be partial —
             // carrying a title while missing the content — and rebuilding from `id`
             // alone would throw away whatever the section tree did manage to supply.
-            return { ...section, ...flattenArraysInObject(keyAmenityGroups(replacement.value)) };
+            const filled = flattenArraysInObject(keyAmenityGroups(replacement.value));
+            // A section that already has the content key holds an empty map: it lacks
+            // only the groups, so its title and other fields stay as they are.
+            const key = replacement.contentKey;
+            return { ...section, ...(section[key] ? { [key]: filled[key] } : filled) };
           }
           return section;
         });
