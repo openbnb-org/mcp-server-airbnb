@@ -16,8 +16,8 @@ const sections = (amenities) => ["", { data: { presentation: { stayProductDetail
 ] } } } } }];
 const groups = (group, ...items) =>
   ({ seeAllAmenitiesGroups: [{ title: group, amenities: items.map((title) => ({ title })) }] });
-const pdp = (amenities) =>
-  ["", { data: { node: { pdpPresentation: { amenities, highlights: [{ title: "Pool" }] } } } }];
+const pdp = (amenities, id) =>
+  ["", { data: { node: { id, pdpPresentation: { amenities, highlights: [{ title: "Pool" }] } } } }];
 const none = { seeAllAmenitiesGroups: [] };
 const kitchen = pdp(groups("Kitchen", "Oven"));
 const bathroom = pdp(groups("Bathroom", "Hair dryer"));
@@ -29,6 +29,9 @@ const LISTING_PAGES = {
   "pdp-without-amenities": [sections(none), pdp(none)],
   "two-pdps": [sections(none), kitchen, bathroom],
   "no-group-list-and-two-pdps": [sections({}), kitchen, bathroom],
+  "111": [sections(none), pdp(groups("Kitchen", "Oven"), btoa("DemandStayListing:111"))],
+  "222": [sections(none), pdp(groups("Kitchen", "Oven"), btoa("DemandStayListing:999"))],
+  "333": [sections(none), pdp(groups("Kitchen", "Oven"), "%%%")],
 };
 
 const ROBOTS = "https://www.airbnb.com/robots.txt";
@@ -144,6 +147,18 @@ describe("required tool arguments", () => {
 
   test("airbnb_listing_details still fills a section without a group list when two entries carry a pdpPresentation", async () => {
     await assertAmenities("no-group-list-and-two-pdps", { Kitchen: "Oven" });
+  });
+
+  test("airbnb_listing_details fills an empty amenities section from an entry that names the listing", async () => {
+    await assertAmenities("111", { Kitchen: "Oven" });
+  });
+
+  test("airbnb_listing_details leaves an empty amenities section when the only entry names another listing", async () => {
+    await assertAmenities("222", {});
+  });
+
+  test("airbnb_listing_details leaves an empty amenities section when the only entry has a malformed id", async () => {
+    await assertAmenities("333", {});
   });
 
   for (const [tool, argument] of [["airbnb_search", "location"], ["airbnb_listing_details", "id"]]) {

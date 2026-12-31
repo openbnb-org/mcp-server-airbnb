@@ -852,26 +852,30 @@ async function handleAirbnbListingDetails(params: any) {
           HIGHLIGHTS_DEFAULT: { value: extractHighlights(pdp), contentKey: "highlights" },
         };
 
-        // A group list with no amenities in it is missing content too. keyAmenityGroups
-        // has turned it into a map with no categories by now, and an empty map is
-        // truthy, so the absent-key test alone would keep it and discard what was
-        // recovered. A category is only added for a group that has amenities, so an
-        // empty map is never a placeholder.
-        //
-        // This case is filled only when one entry on the page carries a
-        // pdpPresentation. With several, nothing here says which one belongs to this
-        // listing, so the empty map stays.
-        const pdpCount = clientData.niobeClientData.filter(
-          (entry: any) => entry?.[1]?.data?.node?.pdpPresentation
-        ).length;
+        // A group list with no amenities is missing content too, but by now it is an
+        // empty map, which is truthy. Fill it only when the page has one
+        // pdpPresentation and that entry has no id or names the requested listing.
+        const pdpNodes = clientData.niobeClientData
+          .map((entry: any) => entry?.[1]?.data?.node)
+          .filter((node: any) => node?.pdpPresentation);
+        const mayBeThisListing = (nodeId: unknown) => {
+          if (nodeId == null) return true;
+          if (typeof nodeId !== "string") return false;
+          try {
+            return atob(nodeId).match(/^(?:DemandStayListing:)?([0-9]+)$/)?.[1] === String(id);
+          } catch {
+            return false; // not base64
+          }
+        };
+        const canFillEmptyAmenities = pdpNodes.length === 1 && mayBeThisListing(pdpNodes[0].id);
         const hasEmptyAmenityMap = (section: any) => {
           const groups = section.seeAllAmenitiesGroups;
-          return pdpCount === 1 && !!groups && typeof groups === "object" && Object.keys(groups).length === 0;
+          return section.id === "AMENITIES_DEFAULT" && !!groups && typeof groups === "object" && Object.keys(groups).length === 0;
         };
 
         extracted = extracted.map((section: any) => {
           const replacement = fromPdp[section.id];
-          if (replacement?.value && (!section[replacement.contentKey] || hasEmptyAmenityMap(section))) {
+          if (replacement?.value && (!section[replacement.contentKey] || (canFillEmptyAmenities && hasEmptyAmenityMap(section)))) {
             recovered.push(section.id);
             // Merge onto the section rather than replacing it. A stub can be partial —
             // carrying a title while missing the content — and rebuilding from `id`
