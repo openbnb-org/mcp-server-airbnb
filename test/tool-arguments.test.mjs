@@ -128,3 +128,92 @@ describe("required tool arguments", () => {
     assert.match(thrown.message, /Unknown tool: airbnb_unknown/);
   });
 });
+
+// ignoreRobotsText is the one option that both tools take. This server gets the
+// same stub, except that robots.txt loads and disallows every path, so the
+// requests show whether a call obeyed it.
+describe("ignoreRobotsText", () => {
+  const dir = mkdtempSync(join(tmpdir(), "airbnb-robots-option-"));
+  const requestLog = join(dir, "requests.txt");
+  const client = new Client({ name: "robots-option-test", version: "0.0.0" });
+  // Runs after the stub above and replaces its answer for robots.txt.
+  const disallowAll = `
+    const stub = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const response = await stub(url);
+      return new URL(url).pathname === "/robots.txt" ? new Response("User-agent: *\\nDisallow: /") : response;
+    };
+  `;
+  const blocked = /disallowed by Airbnb's robots\.txt/;
+  const calls = {
+    airbnb_search: {
+      args: { location: "Paris", placeId: "abc" },
+      page: `https://www.airbnb.com/s/Paris/homes?place_id=abc&${GUESTS}`,
+    },
+    airbnb_listing_details: {
+      args: { id: "12345678" },
+      page: `https://www.airbnb.com/rooms/12345678?${GUESTS}`,
+    },
+  };
+
+  // Makes one call and returns its error text with the requests it caused.
+  async function call(name, args) {
+    writeFileSync(requestLog, "");
+    const result = await client.callTool({ name, arguments: args });
+    const requests = readFileSync(requestLog, "utf8").split("\n").filter(Boolean);
+    return { isError: result.isError, error: JSON.parse(result.content[0].text).error, requests };
+  }
+
+  before(async () => {
+    writeFileSync(requestLog, "");
+    await client.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [
+        "--import", `data:text/javascript,${encodeURIComponent(preload(requestLog))}`,
+        "--import", `data:text/javascript,${encodeURIComponent(disallowAll)}`,
+        fileURLToPath(new URL("../dist/index.js", import.meta.url)),
+      ],
+      stderr: "ignore",
+    }));
+    // robots.txt loads at startup, so no call asks for it again.
+    assert.equal(readFileSync(requestLog, "utf8"), `${ROBOTS}\n`);
+  });
+
+  after(async () => {
+    await client.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  for (const [tool, { args, page }] of Object.entries(calls)) {
+    for (const value of ["false", "true", "", 0, 1]) {
+      test(`${tool} rejects ignoreRobotsText ${JSON.stringify(value)} without a request`, async () => {
+        const { isError, error, requests } = await call(tool, { ...args, ignoreRobotsText: value });
+        assert.deepEqual(requests, []);
+        assert.equal(isError, true);
+        assert.match(error, new RegExp(`^${tool} requires "ignoreRobotsText" as the boolean true or false`));
+      });
+    }
+
+    const unset = [["left out", {}], ["null", { ignoreRobotsText: null }], ["false", { ignoreRobotsText: false }]];
+    for (const [label, option] of unset) {
+      test(`${tool} still obeys robots.txt when ignoreRobotsText is ${label}`, async () => {
+        const { isError, error, requests } = await call(tool, { ...args, ...option });
+        assert.deepEqual(requests, []);
+        assert.equal(isError, true);
+        assert.match(error, blocked);
+      });
+    }
+
+    test(`${tool} still skips robots.txt when ignoreRobotsText is true`, async () => {
+      const { isError, requests } = await call(tool, { ...args, ignoreRobotsText: true });
+      assert.equal(isError, false);
+      assert.deepEqual(requests, [page]);
+    });
+  }
+
+  test('airbnb_search rejects ignoreRobotsText "false" before it geocodes the location', async () => {
+    const { isError, requests } = await call("airbnb_search", { location: "Paris, France", ignoreRobotsText: "false" });
+    assert.deepEqual(requests, []);
+    assert.equal(isError, true);
+  });
+});

@@ -999,6 +999,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // lacks its required argument here, before any request. The catch block below
     // returns these errors as tool results, which lets the model correct the call.
     const { location, id } = request.params.arguments;
+    // Both tools take ignoreRobotsText. A value that is not a boolean stops here as
+    // well: text such as "false" used to count as true and skip the robots.txt check.
+    // undefined and null still mean that the option was left out.
+    const { ignoreRobotsText } = request.params.arguments;
+    const takesRobotsOption = request.params.name === "airbnb_search" || request.params.name === "airbnb_listing_details";
+    if (takesRobotsOption && ignoreRobotsText != null && typeof ignoreRobotsText !== "boolean") {
+      throw new Error(`${request.params.name} requires "ignoreRobotsText" as the boolean true or false, or left out`);
+    }
     const isText = (value: unknown) => typeof value === "string" && value.trim() !== "";
     if (request.params.name === "airbnb_search" && !isText(location)) {
       throw new Error('airbnb_search requires "location" as non-empty text, such as "Paris, France"');
