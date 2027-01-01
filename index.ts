@@ -204,6 +204,26 @@ function pickBestPhotonFeature(features: any[]): any | null {
   });
 }
 
+// Reads one Nominatim coordinate. Nominatim sends decimal text such as "48.8155755".
+// parseFloat would read "39.65abc" as 39.65 and "39,65" as 39, so text counts only
+// when all of it is one decimal number. Anything else becomes NaN.
+function parseDecimal(value: any): number {
+  if (typeof value === "number") return value;
+  return typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : NaN;
+}
+
+// Returns [west_lng, north_lat, east_lng, south_lat] when the four values make a
+// usable box, and null when they don't, so that a reply with a bad box is handled
+// like a reply with no box. Usable means four finite numbers, latitudes within ±90,
+// longitudes within ±180 and south not above north. Number.isFinite is false for
+// text and null, and true for 0. West may be greater than east: such a box can
+// cross the 180° meridian, and it is passed on as before.
+function usableExtent(west: any, north: any, east: any, south: any): number[] | null {
+  const inRange = (value: any, limit: number) => Number.isFinite(value) && Math.abs(value) <= limit;
+  if (!inRange(west, 180) || !inRange(east, 180) || !inRange(north, 90) || !inRange(south, 90)) return null;
+  return south <= north ? [west, north, east, south] : null;
+}
+
 async function geocodeLocation(location: string): Promise<{
   ne_lat: string; ne_lng: string; sw_lat: string; sw_lng: string;
   displayName: string;
@@ -235,7 +255,8 @@ async function geocodeLocation(location: string): Promise<{
       const feature = pickBestPhotonFeature(data?.features ?? []);
       if (feature) {
         if (feature.properties?.extent?.length === 4) {
-          extent = feature.properties.extent; // [west_lng, north_lat, east_lng, south_lat]
+          const box = feature.properties.extent; // [west_lng, north_lat, east_lng, south_lat]
+          extent = usableExtent(box[0], box[1], box[2], box[3]);
         }
         displayName = feature.properties?.name || location;
         log('info', 'Photon selected feature', {
@@ -280,9 +301,11 @@ async function geocodeLocation(location: string): Promise<{
         const nomResults = await nomResponse.json() as any[];
         if (nomResults?.[0]?.boundingbox?.length === 4) {
           const bb = nomResults[0].boundingbox; // [south_lat, north_lat, west_lng, east_lng]
-          extent = [parseFloat(bb[2]), parseFloat(bb[1]), parseFloat(bb[3]), parseFloat(bb[0])];
-          displayName = nomResults[0].display_name?.split(",")?.[0] || location;
-          log('info', 'Nominatim fallback succeeded', { location, extent });
+          extent = usableExtent(parseDecimal(bb[2]), parseDecimal(bb[1]), parseDecimal(bb[3]), parseDecimal(bb[0]));
+          if (extent) {
+            displayName = nomResults[0].display_name?.split(",")?.[0] || location;
+            log('info', 'Nominatim fallback succeeded', { location, extent });
+          }
         }
       }
     } catch (nomError) {
