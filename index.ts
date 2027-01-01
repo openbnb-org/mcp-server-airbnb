@@ -204,7 +204,7 @@ function pickBestPhotonFeature(features: any[]): any | null {
   });
 }
 
-async function geocodeLocation(location: string, signal: AbortSignal): Promise<{
+async function geocodeLocation(location: string, signal?: AbortSignal): Promise<{
   ne_lat: string; ne_lng: string; sw_lat: string; sw_lng: string;
   displayName: string;
 } | null> {
@@ -254,7 +254,7 @@ async function geocodeLocation(location: string, signal: AbortSignal): Promise<{
     });
   }
 
-  signal.throwIfAborted();
+  signal?.throwIfAborted();
 
   // Fall back to Nominatim if Photon didn't return a bbox.
   // Nominatim ranks by importance so it handles ambiguous names well.
