@@ -213,7 +213,7 @@ async function geocodeLocation(location: string): Promise<{
 
   // Try Photon first — fast, no strict rate limits, OSM data.
   try {
-    log('info', 'Geocoding location via Photon', { location });
+    log('info', 'Geocoding location via Photon');
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
     const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(location)}&limit=5`;
@@ -239,19 +239,13 @@ async function geocodeLocation(location: string): Promise<{
         }
         displayName = feature.properties?.name || location;
         log('info', 'Photon selected feature', {
-          location,
           type: feature.properties?.type,
-          name: feature.properties?.name,
-          country: feature.properties?.country,
           hasExtent: !!extent,
         });
       }
     }
   } catch (error) {
-    log('warn', 'Photon geocoding failed', {
-      location,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    log('warn', 'Photon geocoding failed', { error: loggableError(error) });
   }
 
   // Fall back to Nominatim if Photon didn't return a bbox.
@@ -260,7 +254,7 @@ async function geocodeLocation(location: string): Promise<{
   // See https://operations.osmfoundation.org/policies/nominatim/
   if (!extent) {
     try {
-      log('info', 'Falling back to Nominatim for geocoding', { location });
+      log('info', 'Falling back to Nominatim for geocoding');
       const nomController = new AbortController();
       const nomTimeout = setTimeout(() => nomController.abort(), 5000);
       const nomUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(location)}&format=json&limit=1`;
@@ -282,16 +276,16 @@ async function geocodeLocation(location: string): Promise<{
           const bb = nomResults[0].boundingbox; // [south_lat, north_lat, west_lng, east_lng]
           extent = [parseFloat(bb[2]), parseFloat(bb[1]), parseFloat(bb[3]), parseFloat(bb[0])];
           displayName = nomResults[0].display_name?.split(",")?.[0] || location;
-          log('info', 'Nominatim fallback succeeded', { location, extent });
+          log('info', 'Nominatim fallback succeeded');
         }
       }
     } catch (nomError) {
-      log('warn', 'Nominatim fallback also failed', { location });
+      log('warn', 'Nominatim fallback also failed');
     }
   }
 
   if (!extent || extent.length !== 4) {
-    log('warn', 'No bounding box from either geocoder', { location });
+    log('warn', 'No bounding box from either geocoder');
     return null;
   }
 
@@ -316,7 +310,7 @@ async function geocodeLocation(location: string): Promise<{
     displayName,
   };
 
-  log('info', 'Geocoded successfully (with 25% padding)', { location, coords });
+  log('info', 'Geocoded successfully (with 25% padding)');
   return coords;
 }
 
@@ -392,14 +386,13 @@ function isPathAllowed(path: string, origin: string = activeBaseUrl): boolean {
     const allowed = isSameOriginPath && robots.isAllowed(url, USER_AGENT);
 
     if (!allowed) {
-      log('warn', 'Path disallowed by robots.txt', { origin, path, userAgent: USER_AGENT });
+      log('warn', 'Path disallowed by robots.txt', { origin, userAgent: USER_AGENT });
     }
     
     return allowed;
   } catch (error) {
     log('warn', 'Error parsing robots.txt, allowing path', {
       origin,
-      path,
       error: error instanceof Error ? error.message : String(error)
     });
     return true; // If parsing fails, be permissive
@@ -424,7 +417,6 @@ async function fetchAirbnbPage(
     log('info', 'Airbnb served country-domain handoff stub; switching domain and retrying', {
       from: targetUrl.origin,
       to: handoffOrigin,
-      url: targetUrl.toString(),
     });
     activeBaseUrl = handoffOrigin;
 
@@ -562,7 +554,7 @@ async function handleAirbnbSearch(params: any) {
   // Check if path is allowed by robots.txt
   const path = searchUrl.pathname + searchUrl.search;
   if (!ignoreRobotsText && !isPathAllowed(path, searchUrl.origin)) {
-    log('warn', 'Search blocked by robots.txt', { path, url: searchUrl.toString() });
+    log('warn', 'Search blocked by robots.txt');
     return {
       content: [{
         type: "text",
@@ -624,8 +616,6 @@ async function handleAirbnbSearch(params: any) {
   };
 
   try {
-    log('info', 'Performing Airbnb search', { location, checkin, checkout, adults, children });
-    
     const { html, finalUrl, baseUrl } = await fetchAirbnbPage(searchUrl, ignoreRobotsText);
     const $ = cheerio.load(html);
     
@@ -667,9 +657,9 @@ async function handleAirbnbSearch(params: any) {
       const diagnosis = parsedRaw ? diagnoseJsonPath(parsedRaw, searchPath) : 'Could not parse script content as JSON';
 
       log('error', 'Failed to parse search results', {
-        error: parseError instanceof Error ? parseError.message : String(parseError),
+        error: loggableError(parseError),
         diagnosis,
-        url: finalUrl
+        origin: baseUrl
       });
       
       return {
@@ -698,8 +688,8 @@ async function handleAirbnbSearch(params: any) {
     };
   } catch (error) {
     log('error', 'Search request failed', {
-      error: error instanceof Error ? error.message : String(error),
-      url: searchUrl.toString()
+      error: loggableError(error, searchUrl),
+      origin: searchUrl.origin
     });
     
     return {
@@ -752,7 +742,7 @@ async function handleAirbnbListingDetails(params: any) {
   // Check if path is allowed by robots.txt
   const path = listingUrl.pathname + listingUrl.search;
   if (!ignoreRobotsText && !isPathAllowed(path, listingUrl.origin)) {
-    log('warn', 'Listing details blocked by robots.txt', { path, url: listingUrl.toString() });
+    log('warn', 'Listing details blocked by robots.txt');
     return {
       content: [{
         type: "text",
@@ -805,9 +795,7 @@ async function handleAirbnbListingDetails(params: any) {
   };
 
   try {
-    log('info', 'Fetching listing details', { id, checkin, checkout, adults, children });
-    
-    const { html, finalUrl } = await fetchAirbnbPage(listingUrl, ignoreRobotsText);
+    const { html, finalUrl, baseUrl } = await fetchAirbnbPage(listingUrl, ignoreRobotsText);
     const $ = cheerio.load(html);
     
     // Always an array. A consumer doing details.find(...) should never meet an object.
@@ -876,7 +864,6 @@ async function handleAirbnbListingDetails(params: any) {
       details = extracted;
 
       log('info', 'Listing details fetched successfully', {
-        id,
         sectionsFound: extracted.length,
         recoveredFromPdpPresentation: recovered.length ? recovered : undefined
       });
@@ -887,10 +874,9 @@ async function handleAirbnbListingDetails(params: any) {
       const diagnosis = parsedRaw ? diagnoseJsonPath(parsedRaw, detailsPath) : 'Could not parse script content as JSON';
 
       log('error', 'Failed to parse listing details', {
-        error: parseError instanceof Error ? parseError.message : String(parseError),
+        error: loggableError(parseError),
         diagnosis,
-        id,
-        url: finalUrl
+        origin: baseUrl
       });
       
       return {
@@ -919,9 +905,8 @@ async function handleAirbnbListingDetails(params: any) {
     };
   } catch (error) {
     log('error', 'Listing details request failed', {
-      error: error instanceof Error ? error.message : String(error),
-      id,
-      url: listingUrl.toString()
+      error: loggableError(error, listingUrl),
+      origin: listingUrl.origin
     });
     
     return {
@@ -950,6 +935,15 @@ const server = new Server(
     },
   },
 );
+
+// An error as it may appear in the log, without the trip details it can carry:
+// a handoff error names the request URL, and a JSON syntax error quotes the text
+// it could not parse. Tool results keep the full message.
+function loggableError(error: unknown, requestUrl?: URL): string {
+  if (error instanceof SyntaxError) return error.name;
+  const message = error instanceof Error ? error.message : String(error);
+  return requestUrl ? message.replace(requestUrl.toString(), "the requested page") : message;
+}
 
 // Enhanced logging for DXT
 function log(level: 'info' | 'warn' | 'error', message: string, data?: any) {
@@ -991,8 +985,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
     
     log('info', 'Tool call received', { 
-      tool: request.params.name,
-      arguments: request.params.arguments 
+      tool: request.params.name
     });
     
     // The SDK does not check arguments against inputSchema, so stop a call that
