@@ -204,7 +204,7 @@ function pickBestPhotonFeature(features: any[]): any | null {
   });
 }
 
-async function geocodeLocation(location: string): Promise<{
+async function geocodeLocation(location: string, signal?: AbortSignal): Promise<{
   ne_lat: string; ne_lng: string; sw_lat: string; sw_lng: string;
   displayName: string;
 } | null> {
@@ -253,6 +253,8 @@ async function geocodeLocation(location: string): Promise<{
       error: error instanceof Error ? error.message : String(error),
     });
   }
+
+  signal?.throwIfAborted();
 
   // Fall back to Nominatim if Photon didn't return a bbox.
   // Nominatim ranks by importance so it handles ambiguous names well.
@@ -408,9 +410,10 @@ function isPathAllowed(path: string, origin: string = activeBaseUrl): boolean {
 
 async function fetchAirbnbPage(
   targetUrl: URL,
-  ignoreRobotsText: boolean
+  ignoreRobotsText: boolean,
+  signal: AbortSignal
 ): Promise<{ html: string; finalUrl: string; baseUrl: string }> {
-  const html = await fetchWithUserAgent(targetUrl.toString());
+  const html = await fetchWithUserAgent(targetUrl.toString(), signal);
   const handoffOrigin = detectDomainHandoff(html);
 
   if (handoffOrigin && handoffOrigin !== targetUrl.origin) {
@@ -438,7 +441,7 @@ async function fetchAirbnbPage(
     }
 
     const retryUrl = rewriteUrlOrigin(targetUrl.toString(), handoffOrigin);
-    const retryHtml = await fetchWithUserAgent(retryUrl);
+    const retryHtml = await fetchWithUserAgent(retryUrl, signal);
 
     if (detectDomainHandoff(retryHtml) !== null) {
       throw new Error(
@@ -452,8 +455,8 @@ async function fetchAirbnbPage(
   return { html, finalUrl: targetUrl.toString(), baseUrl: targetUrl.origin };
 }
 
-// Returns the page HTML. The timeout covers the whole request, including the body.
-async function fetchWithUserAgent(url: string, timeout: number = 30000): Promise<string> {
+// Returns the page HTML. The timeout and the caller's signal cover the whole request, including the body.
+async function fetchWithUserAgent(url: string, signal: AbortSignal, timeout: number = 30000): Promise<string> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
   
@@ -465,7 +468,7 @@ async function fetchWithUserAgent(url: string, timeout: number = 30000): Promise
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
         "Cache-Control": "no-cache",
       },
-      signal: controller.signal
+      signal: AbortSignal.any([controller.signal, signal])
     });
     
     if (!response.ok) {
@@ -474,7 +477,7 @@ async function fetchWithUserAgent(url: string, timeout: number = 30000): Promise
 
     return await response.text();
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
+    if (error instanceof Error && error.name === 'AbortError' && !signal.aborted) {
       throw new Error(`Request timeout after ${timeout}ms`);
     }
     
@@ -485,7 +488,7 @@ async function fetchWithUserAgent(url: string, timeout: number = 30000): Promise
 }
 
 // API handlers
-async function handleAirbnbSearch(params: any) {
+async function handleAirbnbSearch(params: any, signal: AbortSignal) {
   const {
     location,
     placeId,
@@ -518,7 +521,7 @@ async function handleAirbnbSearch(params: any) {
   // Skipped when placeId is supplied (Airbnb's place lookup is reliable for those)
   // or when DISABLE_GEOCODING=true (user opt-out from third-party calls).
   if (!placeId && !DISABLE_GEOCODING) {
-    const coords = await geocodeLocation(location);
+    const coords = await geocodeLocation(location, signal);
     if (coords) {
       searchUrl.searchParams.append("ne_lat", coords.ne_lat);
       searchUrl.searchParams.append("ne_lng", coords.ne_lng);
@@ -626,7 +629,7 @@ async function handleAirbnbSearch(params: any) {
   try {
     log('info', 'Performing Airbnb search', { location, checkin, checkout, adults, children });
     
-    const { html, finalUrl, baseUrl } = await fetchAirbnbPage(searchUrl, ignoreRobotsText);
+    const { html, finalUrl, baseUrl } = await fetchAirbnbPage(searchUrl, ignoreRobotsText, signal);
     const $ = cheerio.load(html);
     
     let staysSearchResults: any = {};
@@ -716,7 +719,7 @@ async function handleAirbnbSearch(params: any) {
   }
 }
 
-async function handleAirbnbListingDetails(params: any) {
+async function handleAirbnbListingDetails(params: any, signal: AbortSignal) {
   const {
     id,
     checkin,
@@ -807,7 +810,7 @@ async function handleAirbnbListingDetails(params: any) {
   try {
     log('info', 'Fetching listing details', { id, checkin, checkout, adults, children });
     
-    const { html, finalUrl } = await fetchAirbnbPage(listingUrl, ignoreRobotsText);
+    const { html, finalUrl } = await fetchAirbnbPage(listingUrl, ignoreRobotsText, signal);
     const $ = cheerio.load(html);
     
     // Always an array. A consumer doing details.find(...) should never meet an object.
@@ -977,7 +980,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: AIRBNB_TOOLS,
 }));
 
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
+server.setRequestHandler(CallToolRequestSchema, async (request, { signal }) => {
   const startTime = Date.now();
   
   try {
@@ -1013,15 +1016,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       await fetchRobotsTxt(activeBaseUrl);
     }
 
+    // A client that cancels or times out aborts this signal, and the SDK then
+    // drops the reply. Stop before the next request. The robots.txt and geocoder
+    // requests are left to their own short timeouts.
+    signal.throwIfAborted();
+
     let result;
     switch (request.params.name) {
       case "airbnb_search": {
-        result = await handleAirbnbSearch(request.params.arguments);
+        result = await handleAirbnbSearch(request.params.arguments, signal);
         break;
       }
 
       case "airbnb_listing_details": {
-        result = await handleAirbnbListingDetails(request.params.arguments);
+        result = await handleAirbnbListingDetails(request.params.arguments, signal);
         break;
       }
 
